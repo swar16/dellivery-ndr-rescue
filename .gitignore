@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+*.log
+.vercel/
+.wrangler/
+.DS_Store
+*.tsbuildinfo
+*.zip
+*.jsonl
+coverage/
+local-data/
