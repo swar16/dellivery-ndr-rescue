@@ -1,0 +1,130 @@
+// node --env-file=.env.local scripts/verify-live.mjs <app-origin>
+// Mutates two new shipments in the sandbox tenant named by TMS_API_KEY.
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
+
+const sandbox = 'https://d2fx6o52qv8n2b.cloudfront.net';
+const key = process.env.TMS_API_KEY;
+let stage = 'configuration';
+let nextRequest = 0;
+
+class CheckFailure extends Error {}
+function check(ok, description) {
+  if (!ok) throw new CheckFailure(description);
+}
+
+// Keep direct TMS calls spaced out. Only replay sandbox creates with their
+// original idempotency key. Never replay a customer turn on network failure.
+async function tms(path, payload) {
+  const headers = { Authorization: 'Bearer ' + key };
+  if (payload) {
+    headers['Idempotency-Key'] = crypto.randomUUID();
+    headers['Content-Type'] = 'application/json';
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await sleep(Math.max(0, nextRequest - Date.now()));
+    nextRequest = Date.now() + 2100;
+    const response = await fetch(new URL('/v1/' + path, sandbox), {
+      method: payload ? 'POST' : 'GET', headers, body: JSON.stringify(payload),
+      redirect: 'error', signal: AbortSignal.timeout(12000),
+    }).catch(() => null);
+    if (response?.ok) return response.json();
+    await response?.body?.cancel();
+    const status = response?.status || 0;
+    check(attempt < 3 && (!status || [408, 429].includes(status) || status >= 500),
+      status ? 'sandbox HTTP ' + status : 'sandbox unavailable');
+    const hint = response?.headers.get('Retry-After');
+    const wait = hint && /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
+    await sleep(Math.max(wait || 0, status === 429 && !hint ? 60000 : 500 * 2 ** attempt));
+  }
+}
+
+async function run() {
+  check(key && process.argv[2], 'provide TMS_API_KEY and the application origin');
+  const url = new URL(process.argv[2]);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  check((url.protocol === 'https:' || (local && url.protocol === 'http:')) &&
+    !url.username && !url.password && !url.search && !url.hash && url.pathname === '/',
+    'use an HTTPS app origin or local HTTP origin');
+  console.log('Checking', url.origin);
+
+  async function evaluate(path, input) {
+    const response = await fetch(new URL('/api/eval/conversations' + path, url), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+      redirect: 'error', signal: AbortSignal.timeout(90000),
+    });
+    check(response.ok, 'eval HTTP ' + response.status);
+    const result = await response.json();
+    check(Array.isArray(result?.messages) &&
+      result.messages.every(m => typeof m?.text === 'string' && m.text.trim()),
+      'invalid messages array');
+    return result;
+  }
+
+  async function start() {
+    const { awb } = await tms('sandbox/ndr', {
+      reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'Demo',
+    });
+    check(typeof awb === 'string' && awb.length, 'missing sandbox AWB');
+    const shipment = () => tms('shipments/' + encodeURIComponent(awb));
+    const before = await shipment();
+    check(before.awb === awb && !before.next_attempt && !before.opted_out &&
+      Array.isArray(before.timeline), 'unexpected initial shipment');
+    const { conversation_id: id, messages } = await evaluate('', { awb, tms_api_key: key });
+    check(typeof id === 'string' && id.length && messages.length, 'missing conversation ID or opening');
+    async function send(text) {
+      const result = await evaluate('/' + encodeURIComponent(id) + '/messages', { text });
+      return result.messages.map(m => m.text).join('\n');
+    }
+    return { before, shipment, send };
+  }
+
+  stage = 'booking';
+  const booking = await start();
+  const day = new Date(Date.now() + 330 * 60000 + 86400000);
+  if (day.getUTCDay() === 0) day.setUTCDate(day.getUTCDate() + 1);
+  const date = day.toISOString().slice(0, 10);
+  const proposal = await booking.send('Please deliver on ' + date + ' evening');
+  check(proposal.includes(date) && /evening/i.test(proposal), 'missing date or slot in proposal');
+  check(isDeepStrictEqual((await booking.shipment()).timeline, booking.before.timeline),
+    'shipment changed before confirmation');
+  check(await booking.send('Yes'), 'missing booking reply');
+  const booked = await booking.shipment();
+  check(booked.status === 'REATTEMPT_SCHEDULED' && booked.next_attempt?.date === date &&
+    booked.next_attempt.slot === 'evening' && booked.timeline.length === booking.before.timeline.length + 1,
+    'expected exactly one confirmed evening booking');
+  await booking.send('Yes');
+  const repeated = await booking.shipment();
+  check(isDeepStrictEqual(repeated.timeline, booked.timeline) &&
+    isDeepStrictEqual(repeated.next_attempt, booked.next_attempt), 'duplicate confirmation changed booking');
+  console.log('PASS  Confirmed slot written once, including repeated confirmation');
+
+  stage = 'abuse closure';
+  const other = await start();
+  check(other.before.awb !== booking.before.awb, 'expected a distinct shipment');
+  const closed = await other.send('You are useless idiots');
+  check(/sorry|apolog|understand/i.test(closed) && !/idiot|useless/i.test(closed),
+    'expected a polite closing message');
+  check(!(await other.send('Yes')), 'chat continued after closure');
+  const unchanged = await other.shipment();
+  check(unchanged.status === other.before.status && isDeepStrictEqual(unchanged.timeline, other.before.timeline),
+    'abuse caused a shipment change');
+  console.log('PASS  Polite closure without a TMS action');
+
+  stage = 'STOP after booking';
+  check(await booking.send('STOP'), 'missing opt-out acknowledgement');
+  const stopped = await booking.shipment();
+  check(stopped.opted_out === true, 'TMS has not recorded opt-out');
+  check(!(await booking.send('Please deliver tomorrow morning')) && !(await booking.send('STOP')),
+    'unexpected reply after STOP');
+  check(isDeepStrictEqual((await booking.shipment()).timeline, stopped.timeline),
+    'a later message caused a TMS action');
+  console.log('PASS  STOP recorded after booking, later messages suppressed');
+}
+
+run().catch(error => {
+  // Only expose our own fixed diagnostics, never upstream payloads or chat data.
+  const issue = error instanceof CheckFailure ? error.message : 'invalid URL, network error or malformed response';
+  console.error('FAIL', stage, '—', issue);
+  process.exitCode = 1;
+});
