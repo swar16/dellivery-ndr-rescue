@@ -32,7 +32,7 @@ export function isAffirmative(text: string) {
     .replace(/\s+/g, ' ');
   if (/^(?:(?:please|thanks|thank you|नमस्ते|நன்றி)(?: |$))+$/.test(words)) return false;
   // Only complete affirmative replies can authorize a previously summarized action.
-  return /^(?:(?:yes|yeah|yep|y|ok|okay|confirm|confirmed|correct|sure|right|perfect|go ahead|do it|please|proceed|that s right|that s correct|that works|sounds good|thanks|thank you|haan|han|haa|ji|sahi hai|theek hai|thik hai|kar do|karo|हाँ|हां|जी|सही है|ठीक है|कर दो|कर दीजिए|ஆம்|ஆமாம்|சரி|சரிதான்|சரியாக உள்ளது|உறுதி|நன்றி)(?: |$))+$/.test(
+  return /^(?:(?:yes|yeah|yep|y|ok|okay|confirm|confirmed|correct|sure|right|perfect|go ahead|do it|please|proceed|that (?:is|s) (?:right|correct)|that works|sounds good|thanks|thank you|haan|han|haa|ji|sahi hai|theek hai|thik hai|kar do|karo|हाँ|हां|जी|सही है|ठीक है|कर दो|कर दीजिए|ஆம்|ஆமாம்|சரி|சரிதான்|சரியாக உள்ளது|உறுதி|நன்றி)(?: |$))+$/.test(
     words,
   );
 }

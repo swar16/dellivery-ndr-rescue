@@ -63,6 +63,7 @@ test('correcting a bad PIN retains the street and landmark and checks serviceabi
   assert.equal(unavailable.state.proposal, undefined);
   const valid = await turn('411001', unavailable.state);
   assert.equal(valid.action, undefined);
+  assert.equal((await turn('Yes, that is correct.', valid.state)).action?.kind, 'address');
   const done = await turn('Haan', valid.state);
   assert.deepEqual(done.action, {
     kind: 'address',

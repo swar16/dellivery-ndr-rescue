@@ -195,7 +195,7 @@ export function say(lang: Language, key: keyof typeof copy): string {
 
 export function opening(ndr: Ndr) {
   const lang = ndr.customer.preferred_language ?? 'en';
-  const greeting = say(lang, 'hello') + ' · ' + ndr.brand + '\n';
+  const greeting = say(lang, 'hello') + ' ' + ndr.brand + '\n';
   switch (ndr.reason_code) {
     case 'ADDRESS_ISSUE':
       return greeting + say(lang, 'address');
