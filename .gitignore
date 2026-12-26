@@ -12,3 +12,4 @@ out/
 *.jsonl
 coverage/
 local-data/
+next-env.d.ts
