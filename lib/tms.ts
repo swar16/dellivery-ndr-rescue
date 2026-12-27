@@ -50,11 +50,15 @@ function applied(s: Shipment, { kind, body }: Action) {
 
 export class Tms {
   readonly #key: string;
-  readonly #takeSlot: () => Promise<void>;
+  readonly #takeSlot: (deadline: number) => Promise<void>;
+  readonly #deadline: number;
 
-  constructor(key: string, takeSlot: () => Promise<void>) {
+  // All attempts, pages and readbacks on a client share one budget. A caller
+  // can pass an earlier absolute deadline in milliseconds for a shorter job.
+  constructor(key: string, takeSlot: (deadline: number) => Promise<void>, deadline = Infinity) {
     this.#key = key;
     this.#takeSlot = takeSlot;
+    this.#deadline = Math.min(deadline, Date.now() + 40_000);
   }
 
   private async request<T>(path: string, write?: { id: string; body: Record<string, string> }): Promise<T> {
@@ -66,12 +70,15 @@ export class Tms {
     }
     const body = write && JSON.stringify(write.body);
     for (let attempt = 0; ; attempt++) {
-      await this.#takeSlot(); // Each attempt, including retries, uses a slot.
+      if (Date.now() >= this.#deadline) throw new TmsError(408);
+      await this.#takeSlot(this.#deadline); // Every network attempt uses a slot.
+      const remaining = this.#deadline - Date.now();
+      if (remaining <= 0) throw new TmsError(408);
       let retryAfter: string | null = null;
       try {
         const res = await fetch(BASE + path, {
           method: write ? 'POST' : 'GET', headers, body, cache: 'no-store',
-          signal: AbortSignal.timeout(8_000), redirect: 'error',
+          signal: AbortSignal.timeout(Math.min(8_000, remaining)), redirect: 'error',
         });
         if (res.ok) return await res.json() as T;
         retryAfter = res.headers.get('Retry-After');
@@ -80,7 +87,10 @@ export class Tms {
       } catch (cause) {
         const error = cause instanceof TmsError ? cause : new TmsError(0);
         if (attempt >= 2 || !error.retryable) throw error;
-        await new Promise(resolve => setTimeout(resolve, retryDelay(retryAfter, attempt)));
+        const wait = retryDelay(retryAfter, attempt);
+        // Never shorten Retry-After to squeeze another write into this turn.
+        if (Date.now() + wait >= this.#deadline) throw error;
+        await new Promise(resolve => setTimeout(resolve, wait));
       }
     }
   }

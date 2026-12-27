@@ -57,14 +57,17 @@ export function unseal(token: string) {
     decipher.final(),
   ]).toString("utf8");
 }
-export function client(key: string) {
+export function client(key: string, deadline?: number) {
   const hash = digest(key);
-  return new Tms(key, async () => {
+  return new Tms(key, async (until) => {
     for (let i = 0; i < 3; i++) {
+      if (Date.now() >= until) break;
       const [row] = await db`select rescue_reserve(${hash}) as wait`;
       if (!row.wait) return;
-      await new Promise((resolve) => setTimeout(resolve, row.wait + 50));
+      const wait = row.wait + 50;
+      if (i === 2 || Date.now() + wait >= until) break;
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
     throw new TmsError(429);
-  });
+  }, deadline);
 }

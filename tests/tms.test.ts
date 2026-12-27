@@ -31,6 +31,40 @@ test('rate limit, then a lost reply after commit, produce a single booking', asy
   assert.deepEqual([...bookings.keys()], ['one-booking']);
 });
 
+test('defer a long Retry-After without sleeping or replaying the write', async t => {
+  const client = new Tms('test', async () => {});
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    new Response(null, { status: 429, headers: { 'Retry-After': '60' } }),
+  );
+  await assert.rejects(client.write('TEST', action, 'deferred'), { status: 429, retryable: true });
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('slot waits and reconciliation share the original deadline', async t => {
+  let now = 1_000;
+  t.mock.method(Date, 'now', () => now);
+  const client = new Tms('test', async deadline => {
+    assert.equal(deadline, 41_000);
+    now += 39_000;
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    now += 1_000;
+    throw new TypeError('Response lost at deadline');
+  });
+  await assert.rejects(client.write('TEST', action, 'uncertain'), { retryable: true });
+  assert.equal(fetch.mock.callCount(), 1);
+  await assert.rejects(client.page(1), { status: 408 });
+});
+
+test('a delayed rate reservation cannot start a write past a shorter caller deadline', async t => {
+  let now = 1_000;
+  t.mock.method(Date, 'now', () => now);
+  const client = new Tms('test', async () => { now += 2_000; }, now + 1_500);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(saved));
+  await assert.rejects(client.write('TEST', action, 'deferred'), { status: 408, retryable: true });
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test('when every write returns 500, reconcile only an exact slot match', async t => {
   const client = new Tms('test', async () => {});
   let reads = 0;
