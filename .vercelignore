@@ -1,0 +1,10 @@
+.env*
+.github/
+.wrangler/
+cache/
+coverage/
+local-data/
+*.log
+*.zip
+*.jsonl
+*.tsbuildinfo
