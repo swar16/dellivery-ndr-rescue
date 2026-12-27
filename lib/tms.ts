@@ -32,6 +32,12 @@ function retryDelay(header: string | null, attempt: number) {
   return 250 * 2 ** attempt + Math.floor(Math.random() * 150);
 }
 
+function paymentUrl(value: unknown) {
+  if (typeof value !== 'string' || !/^https:\/\/[^/\s]/.test(value) || /[\s\\]/.test(value)) return false;
+  const url = URL.parse(value);
+  return !!url?.hostname && !url.username && !url.password;
+}
+
 function applied(s: Shipment, { kind, body }: Action) {
   switch (kind) {
     case 'reattempt':
@@ -42,7 +48,7 @@ function applied(s: Shipment, { kind, body }: Action) {
         key => Boolean(body[key]) && s.address?.[key] === body[key],
       );
     case 'payment-mode':
-      return s.payment_mode === 'PREPAID_PENDING' && s.payment_link?.startsWith('https://');
+      return s.payment_mode === 'PREPAID_PENDING' && paymentUrl(s.payment_link);
     case 'opt-out': return s.opted_out === true;
     case 'rto': return s.status === 'RTO_CONFIRMED';
   }
@@ -97,11 +103,13 @@ export class Tms {
 
   async page(page: number): Promise<{ items: Ndr[]; next: number | null }> {
     const feed = await this.request<Feed>(`/ndr?status=open&page=${page}&per_page=50`);
+    if (!Array.isArray(feed?.data)) throw new TmsError(502);
     return { items: feed.data.filter(item => item.status !== 'closed'), next: feed.next_page };
   }
 
   async getNdr(awb: string): Promise<Ndr> {
     const feed = await this.request<Feed>('/ndr?status=open&awb=' + encodeURIComponent(awb));
+    if (!Array.isArray(feed?.data)) throw new TmsError(502);
     const match = feed.data.find(row => row.awb === awb);
     if (!match) throw new TmsError(404);
     // The AWB lookup sometimes returns a closed NDR despite the status filter.
@@ -121,7 +129,7 @@ export class Tms {
   async serviceable(pin: string): Promise<boolean> {
     if (!/^[1-9]\d{5}$/.test(pin)) return false;
     const result = await this.request<{ valid: boolean; serviceable: boolean }>('/pincodes/' + pin);
-    return result.valid === true && result.serviceable === true;
+    return result?.valid === true && result.serviceable === true;
   }
 
   async write(awb: string, action: Action, idempotencyKey: string): Promise<{ link?: string }> {
