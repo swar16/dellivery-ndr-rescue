@@ -160,19 +160,23 @@ export default function Desk({
   const item = thread?.id === current?.id ? thread : undefined;
   const activeId = current?.id;
   const lastUpdate = current?.updated;
-  function refresh() {
-    return api<Dashboard>("desk").then(setData);
+  function refresh(since?: string) {
+    return api<Dashboard | null>(since ? "desk?since=" + since : "desk").then(
+      (snapshot) => {
+        if (snapshot) setData(snapshot);
+      },
+    );
   }
   useEffect(() => {
     if (!data) void refresh().catch((e) => fail(e.message));
     const interval = setInterval(() => {
       if (!document.hidden)
-        void refresh().catch(() =>
+        void refresh(data?.revision).catch(() =>
           fail("Connection interrupted. Try syncing again."),
         );
     }, 12000);
     return () => clearInterval(interval);
-  }, [!!data]);
+  }, [data?.revision]);
   useEffect(() => {
     if (!activeId) return;
     let live = true;

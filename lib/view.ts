@@ -60,6 +60,7 @@ export type Thread = Summary & {
   next?: string;
 };
 export type Dashboard = {
+  revision: string;
   rows: Summary[];
   total: number;
   contacted: number;

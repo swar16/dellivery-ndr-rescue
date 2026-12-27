@@ -10,7 +10,7 @@ import {
   demoKey,
 } from "../../../lib/cases";
 import { TmsError } from "../../../lib/tms";
-import { dashboard, syncFeed } from "../../../lib/inbox";
+import { dashboard, deskChanged, syncFeed } from "../../../lib/inbox";
 import { reasons } from "../../../lib/view";
 
 export const runtime = "nodejs";
@@ -60,7 +60,10 @@ async function api(req: Request, ctx: Context) {
   }
   // Only synthetic sandbox data from the configured tenant is visible here.
   demoKey();
-  if (!post && path === "desk") return dashboard();
+  if (!post && path === "desk") {
+    const revision = new URL(req.url).searchParams.get("since");
+    return (await deskChanged(revision)) ? dashboard() : null;
+  }
   if (post && path === "sync") return { added: await syncFeed() };
   if (post && path === "demo") {
     const { reason, lang } = z

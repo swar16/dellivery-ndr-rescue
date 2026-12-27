@@ -23,6 +23,17 @@ export async function syncFeed(pages = 1) {
     return added;
   });
 }
+// The desk polls often. Read just the newest change and feed timestamp when
+// the browser already has a snapshot, avoiding repeated transfers of 2,000 rows.
+export async function deskChanged(revision: string | null) {
+  if (!revision) return true;
+  const tenant = scope(demoKey());
+  const [row] = await db`
+    select (select max(updated) from rescue_cases where tenant=${tenant}) as latest,
+           (select synced_at from rescue_feeds where tenant=${tenant}) as synced`;
+  return revision !== [Number(row.latest), Number(row.synced)].join("-");
+}
+
 export async function dashboard(): Promise<Dashboard> {
   const tenant = scope(demoKey());
   const [rows, [feed]] = await Promise.all([
@@ -47,6 +58,10 @@ export async function dashboard(): Promise<Dashboard> {
     ? (seconds[middle] + seconds[Math.floor((seconds.length - 1) / 2)]) / 2
     : null;
   return {
+    revision: [
+      rows.reduce((latest, row) => Math.max(latest, Number(row.updated)), 0),
+      Number(feed?.synced_at ?? null),
+    ].join("-"),
     total: rows.length,
     contacted: rows.length,
     resolved: resolved.length,
