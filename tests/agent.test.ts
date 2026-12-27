@@ -291,6 +291,30 @@ test('uncertain answers, objections and corrections invalidate an address confir
   assert.equal(moved.state.proposal?.body.line1, 'Flat 9, Test Lane');
 });
 
+test('City Mall stays a landmark and a trailing or explicitly named city is confirmed separately', async () => {
+  for (const [input, landmark, city] of [
+    ['Flat 12, Main Road, near City Mall, Bengaluru 560038', 'City Mall', 'Bengaluru'],
+    ['Flat 12, Main Road, near City Mall, PIN 411001', 'City Mall', 'Pune'],
+    ['Flat 12, Main Road, Pune, near City Mall, 411001', 'City Mall', 'Pune'],
+    ['Flat 12, Main Road, near City Center, city: Mumbai, PIN 400001', 'City Center', 'Mumbai'],
+    ['Flat 12, Main Road, near Park, New Delhi, PIN 110001', 'Park', 'New Delhi'],
+  ]) {
+    const proposal = await respond(shipment, { lang: 'en' }, input, async () => true);
+    const body = { line1: 'Flat 12, Main Road', landmark, city, pincode: input.slice(-6) };
+    assert.deepEqual(proposal.state.proposal, { kind: 'address', body }, input);
+    assert.deepEqual((await turn('Yes', proposal.state)).action, proposal.state.proposal);
+  }
+});
+
+test('a missing city can be supplied in response to the city question', async () => {
+  const missing = { ...shipment, address: { ...shipment.address, city: '' } };
+  const partial = await respond(missing, { lang: 'en' }, 'Flat 2, Oak Street, near Park, 411001', async () => true);
+  assert.equal(partial.state.proposal, undefined);
+  assert.match(partial.replies[0], /city/i);
+  const full = await turn('Pune', partial.state);
+  assert.equal(full.state.proposal?.body.city, 'Pune');
+});
+
 test('a four-digit flat number can be supplied before the landmark and PIN', async () => {
   const house = await turn('Flat 1234, Example Road');
   const landmark = await turn('Near The School', house.state);

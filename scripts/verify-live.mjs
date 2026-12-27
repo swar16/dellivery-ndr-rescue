@@ -1,5 +1,5 @@
 // node --env-file=.env.local scripts/verify-live.mjs <app-origin>
-// Mutates two new shipments in the tenant named by TMS_API_KEY, or three with --multilingual.
+// Creates two fresh shipments by default, or three with --multilingual or --edges.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -139,6 +139,16 @@ async function run() {
     check(stopped.opted_out && stopped.status !== 'RTO_CONFIRMED' && !(await denial.send('Yes')),
       'mixed STOP did not take precedence');
     console.log('PASS  Order denial, withdrawn return and mixed STOP with TMS readback');
+
+    stage = 'city and landmark boundaries';
+    const correction = await start('ADDRESS_ISSUE', 'en');
+    const proposed = await correction.send('Flat 12, Main Road, near City Mall, Bengaluru 560038');
+    check(proposed.includes('City Mall, Bengaluru, 560038'), 'incorrect city or landmark in proposal');
+    await correction.send('Yes');
+    const { address } = await correction.shipment();
+    check(address.line1 === 'Flat 12, Main Road' && address.landmark === 'City Mall' &&
+      address.city === 'Bengaluru' && address.pincode === '560038', 'incorrect address in TMS');
+    console.log('PASS  City Mall landmark and Bengaluru city stored separately');
     return;
   }
 

@@ -49,10 +49,15 @@ export function readAddress(input: string, previous: Address): Address {
     delete draft.pincode;
     text = trim(text.split(pinLabel)[0]);
   }
-  const city = text.match(/(?:^|[,; ]+)(?:city|शहर|நகரம்)(?:\s*[:=-]\s*|\s+)([^,;]+)/i);
+  // "Near City Mall" is a landmark, not a city field. Only accept a field
+  // label at a component boundary, or a city after a marked landmark.
+  const city = text.match(/(?:^|[,;]\s*)(?:city|शहर|நகரம்)(?:\s*[:=-]\s*|\s+)([^,;]+)/i);
   if (city) {
     draft.city = trim(city[1]);
     text = trim(text.replace(city[0], ''));
+  } else if (!draft.city && draft.line1 && draft.landmark && !pin && isPlaceName(text)) {
+    draft.city = text;
+    return draft;
   }
   // A correction consisting only of a PIN or city should not overwrite a landmark.
   if ((pin || city) && !/\d/.test(text) && !landmarkLabel.test(text) && !landmarkSuffix.test(text))
@@ -60,8 +65,18 @@ export function readAddress(input: string, previous: Address): Address {
 
   const label = landmarkLabel.exec(text);
   if (label) {
-    draft.landmark = trim(text.slice(label.index + label[0].length));
+    const value = trim(text.slice(label.index + label[0].length));
+    const parts = value.split(/[,;]\s*/);
+    if (!city && pin && parts.length === 2 && isPlaceName(parts[1])) {
+      draft.landmark = trim(parts[0]);
+      draft.city = trim(parts[1]);
+    } else {
+      draft.landmark = value;
+    }
     text = trim(text.slice(0, label.index));
+    const split = text.lastIndexOf(',');
+    if (split >= 0 && trim(text.slice(split + 1)).toLowerCase() === draft.city?.toLowerCase())
+      text = trim(text.slice(0, split));
   } else if (landmarkSuffix.test(text)) {
     const split = text.lastIndexOf(',');
     draft.landmark = trim(text.slice(split + 1).replace(landmarkSuffix, ''));
@@ -72,4 +87,8 @@ export function readAddress(input: string, previous: Address): Address {
   }
   if (/\d/.test(text) && /\p{L}/u.test(text)) draft.line1 = trim(text.replace(prefix, ''));
   return draft;
+}
+
+function isPlaceName(value: string) {
+  return /^[\p{L}\p{M}][\p{L}\p{M} .'-]{1,59}$/u.test(value) && !landmarkLabel.test(value);
 }
