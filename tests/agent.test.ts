@@ -152,3 +152,69 @@ test('brand policy limits language and actions without blocking STOP', async () 
   assert.equal((await ask('Yes', old.state)).action, undefined);
   assert.equal((await ask('STOP', { lang: 'ta' })).action?.kind, 'opt-out');
 });
+
+test('multiple days and unavailable slots require a new choice, including across languages', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T16:00:00+05:30'));
+  const prior = await turn('Tomorrow morning');
+  for (const text of [
+    "I'm not available tomorrow morning",
+    'Kal shaam ghar par nahi rahunga',
+    'कल शाम घर पर नहीं रहूँगा',
+    'நாளை காலை வர முடியாது',
+    'Today or tomorrow evening',
+    'We missed you today, try Tuesday morning',
+    '2026-12-22 or 2026-12-23 morning',
+    'I never ordered this but please deliver it',
+    'Cancel or reschedule?',
+  ]) {
+    const answer = await turn(text, prior.state);
+    assert.equal(answer.action, undefined, text);
+    assert.equal(answer.state.proposal, undefined, text);
+    assert.equal((await turn('Yes', answer.state)).action, undefined, text);
+  }
+  const clarified = await turn('I was unavailable. Tomorrow (Tuesday) evening');
+  assert.equal(clarified.state.proposal?.body.date, '2026-12-22');
+  const choice = await turn('Tomorrow or day after tomorrow morning');
+  assert.equal(choice.state.proposal, undefined);
+  assert.equal((await turn('Wednesday', choice.state)).state.proposal?.body.slot, 'morning');
+});
+
+test('declining a payment method does not cancel the order or switch it to prepaid', async () => {
+  const prior = await turn('Please send a UPI link');
+  for (const text of [
+    'I do not want a payment link',
+    'I want to pay cash instead of online',
+    'UPI link nahi chahiye',
+    'ऑनलाइन नहीं चाहिए',
+    'ஆன்லைன் வேண்டாம்',
+  ]) {
+    const refused = await turn(text, prior.state);
+    assert.equal(refused.state.proposal, undefined, text);
+    assert.equal((await turn('Yes', refused.state)).action, undefined, text);
+  }
+  const offer = await turn("I couldn't pay cash. Can I pay online instead?");
+  assert.equal(offer.state.proposal?.kind, 'payment-mode');
+  const paid = await turn('I have already paid online', prior.state);
+  assert.equal(paid.close, 'handoff');
+  assert.equal(paid.action, undefined);
+});
+
+test('confirmation instructions must match the proposed action exactly', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
+  for (const [request, yes] of [
+    ['Not ordered', 'Yes cancel it'],
+    ['Return it', 'Yes, please return it!'],
+    ['Tomorrow afternoon', 'Yes, please reschedule'],
+    ['UPI link please', 'Yes send the link'],
+    ['Flat 5, Demo St, near Test Park, PIN 411001', 'Yes update my address'],
+  ]) {
+    const proposal = await turn(request);
+    assert.ok(proposal.state.proposal);
+    assert.deepEqual((await turn(yes, proposal.state)).action, proposal.state.proposal);
+    for (const unclear of ['Yes cancel it?', 'Yes send the link but not now', 'Yes but change the day']) {
+      assert.equal((await turn(unclear, proposal.state)).action, undefined);
+    }
+  }
+  const parcel = await turn('Cancel order');
+  assert.equal((await turn('Yes send the link', parcel.state)).action, undefined);
+});

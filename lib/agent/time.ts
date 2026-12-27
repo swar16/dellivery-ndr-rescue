@@ -11,7 +11,9 @@ function iso(day: number) {
 
 export function allowedDate(date: string) {
   const start = today();
-  return date >= iso(start) && date <= iso(start + 3) && new Date(date + 'T00:00:00Z').getUTCDay() !== 0;
+  const parsed = new Date(date + 'T00:00:00Z');
+  return date >= iso(start) && date <= iso(start + 3) && Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === date && parsed.getUTCDay() !== 0;
 }
 
 const weekdays = [
@@ -24,17 +26,25 @@ const weekdays = [
   /\bsat(?:urday)?\b|शनिवार|சனி/,
 ];
 
-export function requestedDay(text: string) {
-  const date = text.match(/\b\d{4}-\d{2}-\d{2}\b/);
-  if (date) return date[0];
+export function requestedDays(text: string) {
+  // Collect all distinct dates. “Tomorrow (Tuesday)” can agree, while
+  // “today or Tuesday” needs a choice before asking for confirmation.
+  const dates = new Set(text.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []);
   const day = today();
-  const offset = text.match(/\b(?:in|after) (\d+) days?\b/);
-  if (offset) return iso(day + Math.min(Number(offset[1]), 365));
-  if (/\b(day after (?:tomorrow|tmrw)|parso+n?|parson)\b|परसों?|மறுநாள்/.test(text)) return iso(day + 2);
-  if (/\b(tomorrow|tmrw|tmr|tomoro+w?|kal|kall)\b|कल|நாளை/.test(text)) return iso(day + 1);
-  if (/\b(today|tonight|aaj|aj)\b|आज|இன்று/.test(text)) return iso(day);
-  const target = weekdays.findIndex((pattern) => pattern.test(text));
-  if (target !== -1) return iso(day + ((target + 7 - new Date(day * dayMs).getUTCDay()) % 7));
+  for (const offset of text.matchAll(/\b(?:in|after) (\d+) days?\b/g)) {
+    dates.add(iso(day + Math.min(Number(offset[1]), 365)));
+  }
+  // Consume compound expressions before looking for “tomorrow” inside them.
+  const twoDays = /\b(day after (?:tomorrow|tmrw)|parso+n?|parson)\b|परसों?|(?:நாளை\s*)?மறுநாள்/g;
+  const rest = text.replace(twoDays, ' ');
+  if (rest !== text) dates.add(iso(day + 2));
+  if (/\b(tomorrow|tmrw|tmr|tomoro+w?|kal|kall)\b|कल|நாளை/.test(rest)) dates.add(iso(day + 1));
+  if (/\b(today|tonight|aaj|aj)\b|आज|இன்று/.test(rest)) dates.add(iso(day));
+  const weekday = new Date(day * dayMs).getUTCDay();
+  weekdays.forEach((pattern, target) => {
+    if (pattern.test(text)) dates.add(iso(day + ((target + 7 - weekday) % 7)));
+  });
+  return [...dates];
 }
 
 export function requestedSlots(text: string): Slot[] {

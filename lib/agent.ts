@@ -3,7 +3,7 @@ import { readAddress, pinValid, type Address } from './agent/address';
 import { say } from './agent/copy';
 import { policy } from './agent/policy';
 import { isAffirmative, isStop, language, suggestTopic } from './agent/intents';
-import { allowedDate, requestedDay, requestedSlots, type Slot } from './agent/time';
+import { allowedDate, requestedDays, requestedSlots, type Slot } from './agent/time';
 
 export { opening, pending, receipt, reminder } from './agent/copy';
 export { isStop } from './agent/intents';
@@ -47,6 +47,32 @@ const reschedule =
 const negate =
   /\b(do not|don'?t|no|never|not) (?:want (?:to )?)?(?:a |the )?(?:return|cancel|prepaid|online|upi)|(?:return|cancel|online|upi|prepaid) (?:nahi|mat|nhi)|रद्द मत|वापस मत|ஆன்லைன் வேண்டாம்/;
 
+// Declining a payment option does not mean declining the parcel.
+const declinePayment =
+  /\b(?:do not|don'?t|never|can'?t|cannot|won'?t|no|not) (?:want |need |want to |send |send me )?(?:a |the )?(?:pay |switch |use |go )?(?:by |to |with )?(?:upi|online|prepaid|card|payment link)\b|\b(?:prefer cash|cash only|(?:want to|will|i'll) pay (?:in )?cash|cash instead|cod instead)\b|(?:upi|online|card|prepaid|link).{0,15}\b(?:nahi|mat|nhi)\b|(?:यूपीआई|ऑनलाइन|लिंक).{0,12}(?:नहीं|मत)|(?:ஆன்லைன்|இணைப்பு).{0,12}வேண்டாம்/;
+const paidAlready =
+  /\b(?:already paid|paid already|i(?:'ve| have)? paid|payment (?:is )?(?:done|complete|deducted)|paise (?:de diye|kat gaye)|pay kar (?:diya|chuka))\b|भुगतान कर (?:दिया|चुका)|पैसे कट|செலுத்திவிட்டேன்|ஏற்கனவே பணம்/;
+const unavailable =
+  /\b(?:not available|unavailable|not free|not home|out of town|(?:won't|can't|cannot) be (?:home|in|there|available)|won't work|doesn't work|isn't possible|not possible|can't make it|(?:nahi|nhi) (?:rahunga|rahungi|hoon|aa sakta|ho paayega))\b|नहीं (?:रह|हो|आ|मिल|ले|मुमकिन)|उपलब्ध नहीं|முடியாது|இருக்க மாட்டேன்|இல்லை/;
+const wantsToKeep =
+  /\b(?:deliver|redeliver|reschedule|try again|keep the order|i (?:still )?want (?:it|the order)|dobara bhej)\b|फिर से भेज|दोबारा भेज|மீண்டும் அனுப்பு/;
+
+// Match the whole response and the outstanding proposal. A new instruction
+// (“yes, but another day”) always goes through selection and confirmation again.
+const confirmations: Partial<Record<Action['kind'], RegExp>> = {
+  rto: /^(?:(?:cancel|return)(?: it| this| the parcel| the order)?|send it back|wapas bhej do|cancel karo|वापस भेज दें|रद्द कीजिए|திருப்பி அனுப்புங்கள்)$/,
+  reattempt: /^(?:reschedule|book it|schedule it|deliver it|try again|bhej do|भेज दीजिए|அனுப்புங்கள்)$/,
+  'payment-mode': /^(?:send (?:me )?(?:a |the )?(?:payment |upi )?link|switch to prepaid|link bhej do|लिंक भेजें|இணைப்பை அனுப்பவும்)$/,
+  address: /^(?:(?:update|change|confirm) (?:it|(?:my |the )?address)|पता बदल दें|முகவரியை மாற்றவும்)$/,
+};
+
+function confirms(text: string, proposal?: Action) {
+  if (isAffirmative(text)) return true;
+  const explicit = text.match(/^(?:yes|ok|okay|haan|हाँ|हां|ஆம்)[,\s]+(?:please )?(.+?)(?: please)?[.!।]*$/);
+  if (!explicit || !proposal) return false;
+  return explicit[1] === 'i confirm' || confirmations[proposal.kind]?.test(explicit[1]) === true;
+}
+
 export async function respond(
   ndr: Ndr,
   current: AgentState,
@@ -88,10 +114,11 @@ async function decide(
   if (abuse.test(text)) return { ...reply(t('abuse')), close: 'abuse' };
   if (human.test(text)) return { ...reply(t('handoff')), close: 'handoff' };
   if (incentive.test(text)) return reply(t('noPromise'));
-  if (negate.test(text) || /^(no|nope|nah|nahi|nhi|नहीं|नही|இல்லை)[.!। ]*$/.test(text))
+  if (paidAlready.test(text)) return { ...reply(t('handoff')), close: 'handoff' };
+  if (declinePayment.test(text) || negate.test(text) || /^(no|nope|nah|nahi|nhi|नहीं|नही|இல்லை)[.!। ]*$/.test(text))
     return reply(t('clarify'));
 
-  if (isAffirmative(text)) {
+  if (confirms(text, current.proposal)) {
     const proposed = current.proposal;
     if (proposed) {
       // A relative request can expire across midnight. Never silently change the date.
@@ -103,14 +130,15 @@ async function decide(
     return reply(t('clarify'));
   }
 
-  const date = requestedDay(text);
+  const dates = requestedDays(text);
+  const date = dates[0];
   const slots = requestedSlots(text);
+  // Separate past context (“I was unavailable”) from a refusal of a future slot.
+  const request = text.replace(/\b(?:was|were) (?:not available|unavailable|not home|out of town)\b/g, '');
+  if ((date || slots.length) && unavailable.test(request)) return reply(t('slot'));
+  if (dates.length > 1) return reply(t('selectDay'), { slot: slots.length === 1 ? slots[0] : undefined });
   if (slots.length > 1) return reply(t('selectTime'), { date: date ?? current.date });
   const slot = slots[0];
-  if (/\b(?:do not|don't|never|can't|cannot|won't) (?:want to )?(?:pay|switch|use|go) (?:by |to |with )?(?:upi|online|prepaid|card)\b/.test(text))
-    return reply(t('clarify'));
-  if (slot && /\b(?:won't work|doesn't work|isn't possible|not possible|can't make it)\b/.test(text))
-    return reply(t('selectTime'), { date: date ?? current.date });
   if (
     (date || slot) &&
     /\b(?:not|don't|no|nahi|nhi|mat)\s+(?:on |in the |come |deliver )?(?:tomorrow|today|tmrw|morning|afternoon|evening|kal|aaj|subah|shaam|dopahar)|\b(?:kal|aaj|subah|shaam|dopahar)\s+(?:nahi|mat)\b|(?:कल|आज|शाम|सुबह|दोपहर)\s*(?:नहीं|मत)|(?:நாளை|இன்று|காலை|மாலை|மதியம்)\s*வேண்டாம்/.test(
@@ -125,6 +153,7 @@ async function decide(
   const wantsReturn = refused.test(text);
   const wantsPayment = prepaid.test(text);
   const wantsDelivery = reschedule.test(text);
+  if (wantsReturn && (date || slot || wantsPayment || wantsToKeep.test(text))) return reply(t('clarify'));
   const hasTopic =
     date || slot || hasAddress || current.address || wantsReturn || wantsPayment || wantsDelivery;
   const topic = hasTopic ? undefined : await suggestTopic(text);
