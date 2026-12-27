@@ -20,6 +20,26 @@ export const maxDuration = 60;
 type Context = { params: Promise<{ route: string[] }> };
 const message = z.string().trim().min(1).max(1500);
 const missing = () => new RequestError(404, "Not found");
+const maxBytes = 10_000;
+async function readObject(req: Request) {
+  const reader = req.body?.getReader();
+  if (!reader) throw new RequestError(400, "Invalid request");
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let body = "";
+  // Chunked requests can omit Content-Length. Bound the actual bytes as well.
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > maxBytes) {
+      await reader.cancel();
+      throw new RequestError(413, "Request too large");
+    }
+    body += decoder.decode(value, { stream: true });
+  }
+  return z.looseObject({}).parse(JSON.parse(body + decoder.decode()));
+}
 async function api(req: Request, ctx: Context) {
   const { route } = await ctx.params;
   const path = route.join("/");
@@ -36,16 +56,20 @@ async function api(req: Request, ctx: Context) {
       process.env.DEMO_MODE === "true" ? await syncFeed(8, deadline) : 0;
     return { processed, added };
   }
-  if (Number(req.headers.get("content-length")) > 10000)
+  if (Number(req.headers.get("content-length")) > maxBytes)
     throw new RequestError(413, "Request too large");
   if (post && route[0] === "eval") {
     if (process.env.EVAL_ENABLED !== "true") throw missing();
-    const input = await req.json();
+    const input = await readObject(req);
     if (path === "eval/conversations") {
       const { awb, tms_api_key } = z
         .object({
           awb: z.string().trim().min(1).max(96),
-          tms_api_key: z.string().trim().min(1).max(512),
+          tms_api_key: z
+            .string()
+            .trim()
+            .max(512)
+            .regex(/^[!-~]+$/),
         })
         .parse(input);
       return start(tms_api_key, awb);
@@ -88,13 +112,13 @@ async function api(req: Request, ctx: Context) {
         reason: z.string().refine((r) => Object.hasOwn(reasons, r)),
         lang: z.enum(["en", "hi", "hinglish", "ta"]),
       })
-      .parse(await req.json());
+      .parse(await readObject(req));
     return { id: await createDemo(reason, lang) };
   }
   if (route[0] === "cases" && route.length === 2) {
     const id = z.uuid().parse(route[1]);
     if (post) {
-      const input = await req.json();
+      const input = await readObject(req);
       const command = z
         .enum(["customer", "operator", "take", "release", "reconcile"])
         .parse(input.command);
