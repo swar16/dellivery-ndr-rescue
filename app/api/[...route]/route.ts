@@ -29,7 +29,8 @@ async function api(req: Request, ctx: Context) {
     )
       throw missing();
     const processed = await runDue();
-    return { processed, added: await syncFeed(8) };
+    const added = process.env.DEMO_MODE === "true" ? await syncFeed(8) : 0;
+    return { processed, added };
   }
   if (Number(req.headers.get("content-length")) > 10000)
     throw new RequestError(413, "Request too large");

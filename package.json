@@ -8,6 +8,9 @@
     "start": "next start",
     "test": "tsx --test tests/*.test.ts",
     "evaluate": "tsx scripts/evaluate.ts",
+    "test:reminders": "node --env-file-if-exists=.env.local --import tsx scripts/verify-reminders.ts",
+    "test:live": "node --env-file-if-exists=.env.local scripts/verify-live.mjs",
+    "scheduler": "node --env-file-if-exists=.env.local --import tsx scripts/scheduler.ts",
     "typecheck": "tsc --noEmit",
     "db:setup": "node --env-file-if-exists=.env.local scripts/migrate.mjs"
   },

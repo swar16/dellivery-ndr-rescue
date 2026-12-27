@@ -336,37 +336,80 @@ export async function turn(
       .map(({ text }) => ({ text }));
   });
 }
-export async function runDue() {
-  const due =
-    await db`select id,contact from rescue_cases where due<=now() order by due limit 60`;
-  for (let i = 0; i < due.length; i += 4) {
-    await Promise.all(
-      due.slice(i, i + 4).map((task) =>
-        serial(task.contact, async () => {
-          const [row] = await db<
-            Case[]
-          >`select * from rescue_cases where id=${task.id} and due<=now()`;
-          if (!row) return;
-          const r = row.record;
-          if (r.operation?.action.kind === "opt-out") return dispatch(row);
-          if (await suppressed(row.contact)) {
-            row.due = null;
-            r.status = "stopped";
-          } else if (r.operation) return dispatch(row);
-          else if (r.status !== "waiting") row.due = null;
-          else if (!r.reminded) {
-            r.reminded = true;
-            r.history.push(event("Reminder sent"), bot(reminder(r.state.lang)));
-            row.due = new Date(Date.now() + delay());
-          } else {
-            r.status = "human";
-            row.due = null;
-            r.history.push(event("No reply after reminder · sent to ops"));
-          }
-          await save(row);
-        }),
-      ),
-    );
-  }
-  return due.length;
+// Process reminders in one transaction. Acquire the same contact locks used by
+// inbound turns, then read a fresh snapshot so a concurrent STOP always wins.
+async function remindersDue(tenant?: string) {
+  return db.begin(async (tx) => {
+    const candidates = await tx`
+      with candidates as (
+        select id,contact from rescue_cases
+        where due<=now() and not (record ? 'operation')
+          and (${tenant ?? null}::text is null or tenant=${tenant ?? null})
+        order by due limit 500
+      )
+      select id from candidates where pg_try_advisory_xact_lock(hashtextextended(contact,0))`;
+    if (!candidates.length) return 0;
+    const rows = await tx`
+      select id, record->>'status' as status, record#>>'{state,lang}' as lang,
+        record ? 'reminded' as reminded,
+        exists(select 1 from rescue_suppressed s where s.contact=c.contact) as stopped
+      from rescue_cases c where id in ${tx(candidates.map((c) => c.id))}
+        and due<=now() and not (record ? 'operation') for update skip locked`;
+    const changes = rows.map((row) => {
+      const update = {
+        id: row.id,
+        patch: {},
+        extra: [] as Item[],
+        due: null as Date | null,
+      };
+      if (row.stopped) update.patch = { status: "stopped" };
+      else if (row.status === "waiting") {
+        if (row.reminded) {
+          update.patch = { status: "human" };
+          update.extra.push(event("No reply after reminder · sent to ops"));
+        } else {
+          update.patch = { reminded: true };
+          update.extra.push(event("Reminder sent"), bot(reminder(row.lang)));
+          update.due = new Date(Date.now() + delay());
+        }
+      }
+      return update;
+    });
+    await tx`
+      update rescue_cases c set
+        record = jsonb_set(c.record || x.patch, '{history}', (c.record->'history') || x.extra),
+        updated = now(), due = x.due
+      from jsonb_to_recordset(${JSON.stringify(changes)}::text::jsonb)
+        x(id uuid,patch jsonb,extra jsonb,due timestamptz)
+      where c.id=x.id`;
+    return changes.length;
+  });
+}
+
+export async function runDue(tenant?: string) {
+  const processed = await remindersDue(tenant);
+  // Bound network work separately so a TMS outage cannot starve reminders.
+  const retries = await db`
+    select id,contact from rescue_cases where due<=now() and record ? 'operation'
+      and (${tenant ?? null}::text is null or tenant=${tenant ?? null})
+    order by due limit 4`;
+  await Promise.all(
+    retries.map((task) =>
+      serial(task.contact, async () => {
+        const [row] = await db<Case[]>`
+      select * from rescue_cases where id=${task.id} and due<=now() and record ? 'operation'`;
+        if (!row) return;
+        if (
+          row.record.operation?.action.kind === "opt-out" ||
+          !(await suppressed(row.contact))
+        ) {
+          return dispatch(row);
+        }
+        row.due = null;
+        row.record.status = "stopped";
+        await save(row);
+      }),
+    ),
+  );
+  return processed + retries.length;
 }
