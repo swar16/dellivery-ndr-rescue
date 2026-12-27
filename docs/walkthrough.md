@@ -37,6 +37,8 @@ Be ready to distinguish two failures. Reusing an idempotency key prevents duplic
 2. In [the agent](../lib/agent.ts), show how a proposal survives until an explicit confirmation. In [the local classifier](../lib/agent/local-intent.ts), explain how uncommon shared terms carry more weight and why two competing matches lead to clarification.
 3. In [the case handler](../lib/cases.ts), show `dispatch` saving the operation before the network request. In [the client](../lib/tms.ts), find where each retry reuses the same key. Run `npm test` to show how a lost response is simulated.
 4. In [the scheduler test](../scripts/verify-reminders.ts), show two simultaneous calls to `runDue`. Explain why contact locks and a fresh read protect customers who have just replied or opted out.
+5. Show [the delayed wakeup](../lib/reminders.ts). GitHub requests feed polls. Vercel Queues wakes due cases. Only Postgres determines whether a reminder is still allowed. Show the last sync time and explain what happens if the next poll runs late.
+6. In Insights, try ₹100 in pilot cost and two additional deliveries as a hypothetical example if the dashboard has at least two recoveries. The result is ₹50 per extra delivery. Clear the lift input to show why the actual cost stays unknown without final delivery scans and a control group.
 
 ## Before sharing the link
 

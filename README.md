@@ -25,8 +25,8 @@ Relay helps a delivery desk recover a parcel after a failed attempt. The custome
 
 ### Recovery and safety
 
-- Each NDR has one scheduled reminder, due after 30 minutes of silence. A second interval without a reply sends the case to ops. Customer replies and takeover cancel the timer. A scheduler must be running.
-- A failed write stays pending or goes to review. Background retries use the saved idempotency key. A change of mind while pending pauses retries for review. An operator should verify the original instruction in the TMS before correcting it.
+- Each eligible NDR has one reminder, due after 30 minutes of silence. A second interval without a reply sends the case to ops. Customer replies and takeover cancel the timer. In production, [Vercel Queues](https://vercel.com/docs/queues) wakes the [consumer](app/api/queues/reminders/route.ts) at the next batch deadline. Each message carries just a timestamp. The consumer reads due cases under locks, checks opt-outs and schedules the next batch. A duplicated wakeup cannot send a second reminder.
+- A failed write stays pending or goes to review. Network attempts share a 40-second budget per TMS client. Background retries use the saved idempotency key. A change of mind while pending pauses retries for review. Take over and choose **Check TMS** to compare the shipment against the original payload using a read. Any mismatch stays with the operator for dispatch review. A later STOP keeps the original delivery outcome and resolution time in the metrics.
 - STOP records local suppression immediately, acknowledges once, and calls the TMS opt-out endpoint. Multiple new sandbox fixtures share one placeholder phone, so those fixtures use the AWB for suppression. Other shipments use a tenant-scoped phone digest.
 - The model receives allowlisted delivery terms only. It never sees the raw message, customer record or shipment identifier. Application errors omit upstream bodies and credentials. Keys in Postgres are encrypted with AES-GCM. The desk displays just the last four phone digits.
 - The demo contains synthetic shipments. Its desk is shared and its database retains messages and shipment details, including corrected addresses. Use a dedicated sandbox tenant. Real deployment would require staff authentication, access controls, retention limits, channel consent and monitoring.
@@ -64,7 +64,9 @@ Use a Next.js Node deployment with the same runtime variables and the migrated d
 
 The [scheduled GitHub Actions workflow](.github/workflows/scheduler.yml) sends an authenticated `POST /api/jobs` to production. Set the repository variable `APP_ORIGIN` to the project's HTTPS production origin ending in `.vercel.app` without a trailing slash. Set the repository secret `JOB_SECRET` to match Vercel. The workflow runs on main with no checkout or repository permissions. It requests a run every five minutes and can also be dispatched manually. [GitHub may delay scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 
-A run processes up to 500 due conversations, four pending writes and eight feed pages. The due time is a lower bound. To use the [Cloudflare scheduled Worker](deploy/README.md) or the local scheduler instead, remove the GitHub variable first. Run one scheduler at a time.
+A run processes up to 500 due conversations, four pending writes and eight feed pages. If the last sync is more than five minutes old, a desk refresh also starts a background poll. A feed lock serializes concurrent imports. The header shows the last successful sync. Check the workflow run history when assessing unattended intake. A five-minute schedule cannot guarantee the 30-minute contact target.
+
+Vercel handles delayed reminders independently of the polling schedule. Other hosts need a recurring job to process the deadlines. To replace GitHub Actions with the [Cloudflare Worker](deploy/README.md) or local scheduler, remove the GitHub variable first.
 
 ### Brand settings
 
@@ -94,12 +96,14 @@ npm run test:live -- https://your-app.example --multilingual
 ```
 
 - Unit tests include a simulated lost write response, exact shipment reconciliation, multilingual confirmations, corrections and safety rules.
-- The reminder test creates and removes a synthetic tenant in the configured Postgres database. It exercises simultaneous scheduler runs, takeover, suppression and handoff.
+- The reminder test creates and removes a synthetic tenant. It exercises simultaneous scheduler runs, takeover, suppression, handoff, a failed pincode lookup and a paused write with simulated TMS responses. CI runs migrations and this test in a disposable PostgreSQL 17 Docker service. The web app deploys directly to Vercel as Next.js.
 - Download the [pilot pack](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip) outside the repository. On v1.1, the offline replay matched **279 of 279 conversations with replies**. The other **21** only check that opening and reminder text exists. The harness freezes time on a Monday, simulates service for syntactically valid PINs and disables remote inference. These figures describe the supplied samples. Hidden cases and real service coverage can differ.
 - Live checks send your local sandbox key to the selected origin. Use only a deployment you control and preferably a separate test tenant. The first run creates two fresh shipments for repeated confirmation, abuse and STOP. The multilingual run creates three for Hinglish address correction, Hindi prepaid conversion and Tamil refusal. Each reads back the shipment directly from the sandbox.
 
 ## What counts as a rescue
 
 **Contacted** counts conversations opened. **Resolved** includes confirmed returns. **Rescue rate** counts confirmed reattempts, corrected addresses and prepaid links divided by contacted cases. **Median resolution** runs from failed attempt to confirmed action. The simulated service spend is ₹0, so cost per recorded recovery is ₹0 when there is at least one. Operating cost per incremental delivery saved needs delivery scans and a comparison group.
+
+In **Insights**, enter total spend and a measured increase in deliveries to calculate both costs. No delivery lift is assumed. The ₹10 threshold flags estimates for review. The calculator runs in the browser and discards inputs when leaving Insights.
 
 The pilot uses a web chat. It does not place outbound voice calls, collect payments or operate a real WhatsApp account.
