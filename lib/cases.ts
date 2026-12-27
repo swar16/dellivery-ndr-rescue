@@ -10,6 +10,8 @@ import {
   type AgentState,
 } from "./agent";
 import { TmsError } from "./tms";
+import { isAffirmative, language } from "./agent/intents";
+import { say } from "./agent/copy";
 import { outcomes, type Status, type Item, type Thread } from "./view";
 import type { Ndr, Action, Language } from "./types";
 
@@ -252,6 +254,7 @@ export async function turn(
       // Stop locally even if the upstream service is unavailable.
       await db`insert into rescue_suppressed(contact) values(${row.contact}) on conflict do nothing`;
       row.due = null;
+      r.state = { lang: language(text, r.state.lang) };
       r.history.push(
         { type: "customer", text, at: now() },
         event("Contact suppressed"),
@@ -297,8 +300,20 @@ export async function turn(
       row.due = null;
       r.history.push({ type: "customer", text, at: now() });
       if (r.operation) {
-        if (r.status === "pending") await dispatch(row);
-        else await save(row);
+        // Once a customer changes their request, a previously authorized
+        // write may have landed. Suspend retries until the desk checks TMS.
+        if (r.status === "pending" && !isAffirmative(text)) {
+          r.status = "human";
+          r.state = { lang: language(text, r.state.lang) };
+          r.history.push(
+            event("Retry paused · verify the original request in TMS"),
+            bot(say(r.state.lang, "handoff")),
+          );
+        } else if (r.status === "pending") {
+          row.due = new Date(Date.now() + 120000);
+          r.history.push(bot(pending(r.state.lang)));
+        }
+        await save(row);
       } else if (["taken", "human"].includes(r.status)) {
         await save(row);
       } else {

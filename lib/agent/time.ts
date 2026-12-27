@@ -37,8 +37,10 @@ export function requestedDay(text: string) {
   if (target !== -1) return iso(day + ((target + 7 - new Date(day * dayMs).getUTCDay()) % 7));
 }
 
-export function requestedSlot(text: string): Slot | undefined {
-  if (/\b(morning|subah|subha|savera|savere)\b|सुबह|सवेरे|காலை/.test(text)) return 'morning';
-  if (/\b(afternoon|noon|dopahar|dophar|dopehar|dupehar)\b|दोपहर|மதியம்|பிற்பகல்/.test(text)) return 'afternoon';
-  if (/\b(evening|eve|shaam|sham|tonight)\b|शाम|மாலை/.test(text)) return 'evening';
+export function requestedSlots(text: string): Slot[] {
+  const slots: Slot[] = [];
+  if (/\b(morning|subah|subha|savera|savere)\b|सुबह|सवेरे|காலை/.test(text)) slots.push('morning');
+  if (/\b(afternoon|noon|dopahar|dophar|dopehar|dupehar)\b|दोपहर|மதியம்|பிற்பகல்/.test(text)) slots.push('afternoon');
+  if (/\b(evening|eve|shaam|sham|tonight)\b|शाम|மாலை/.test(text)) slots.push('evening');
+  return slots;
 }

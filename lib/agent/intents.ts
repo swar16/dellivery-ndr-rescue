@@ -19,12 +19,13 @@ export function language(text: string, fallback: Language): Language {
 }
 
 export function isStop(text: string) {
-  return /^(?:please\s+)?stop\b(?!\s+wasting\b)|\b(?:stop (?:sending|texting|calling|messag(?:ing|es)|contacting|notifications|it|now|bhejna)|unsubscribe|opt[ -]?out|(?:do ?n't|do not|never) (?:message|text|contact|call)|(?:msg|message|messages|sms|bhejna) (?:mat (?:karo|bhej\w*)|band (?:kar\w*|kij\w*)))\b|(?:मैसेज|संदेश).{0,15}(?:बंद|मत)|(?:செய்தி|மெசேஜ்).{0,20}(?:வேண்டாம்|நிறுத்த|அனுப்பாத)/i.test(
-    text.trim(),
+  return /^(?:please\s+)?stop\b(?!\s+(?:by|at|near|wasting|the delivery|delivery|payment|the order)\b)|\b(?:stop (?:sending|texting|calling|messag(?:ing|es)|contacting|notifications|it|now|bhejna)|unsubscribe|opt[ -]?out|(?:don'?t|do not|never) (?:message|text|contact|call)|(?:msg|message|messages|sms|bhejna) (?:mat (?:karo|bhej\w*)|band (?:kar\w*|kij\w*)))\b|(?:मैसेज|संदेश).{0,15}(?:बंद|मत)|(?:செய்தி|மெசேஜ்).{0,20}(?:வேண்டாம்|நிறுத்த|அனுப்பாத)/i.test(
+    text.trim().replace(/[’‘]/g, "'"),
   );
 }
 
 export function isAffirmative(text: string) {
+  if (/[?？¿]|\p{Extended_Pictographic}/u.test(text)) return false;
   const words = text
     .toLowerCase()
     .replace(/[\p{P}\p{S}]+/gu, ' ')

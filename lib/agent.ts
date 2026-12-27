@@ -2,7 +2,7 @@ import type { Action, Language, Ndr } from './types';
 import { readAddress, pinValid, type Address } from './agent/address';
 import { say } from './agent/copy';
 import { isAffirmative, isStop, language, suggestTopic } from './agent/intents';
-import { allowedDate, requestedDay, requestedSlot, type Slot } from './agent/time';
+import { allowedDate, requestedDay, requestedSlots, type Slot } from './agent/time';
 
 export { opening, pending, receipt, reminder } from './agent/copy';
 export { isStop } from './agent/intents';
@@ -85,7 +85,13 @@ export async function respond(
   }
 
   const date = requestedDay(text);
-  const slot = requestedSlot(text);
+  const slots = requestedSlots(text);
+  if (slots.length > 1) return reply(t('selectTime'), { date: date ?? current.date });
+  const slot = slots[0];
+  if (/\b(?:do not|don't|never|can't|cannot|won't) (?:want to )?(?:pay|switch|use|go) (?:by |to |with )?(?:upi|online|prepaid|card)\b/.test(text))
+    return reply(t('clarify'));
+  if (slot && /\b(?:won't work|doesn't work|isn't possible|not possible|can't make it)\b/.test(text))
+    return reply(t('selectTime'), { date: date ?? current.date });
   if (
     (date || slot) &&
     /\b(?:not|don't|no|nahi|nhi|mat)\s+(?:on |in the |come |deliver )?(?:tomorrow|today|tmrw|morning|afternoon|evening|kal|aaj|subah|shaam|dopahar)|\b(?:kal|aaj|subah|shaam|dopahar)\s+(?:nahi|mat)\b|(?:कल|आज|शाम|सुबह|दोपहर)\s*(?:नहीं|मत)|(?:நாளை|இன்று|காலை|மாலை|மதியம்)\s*வேண்டாம்/.test(

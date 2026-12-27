@@ -111,3 +111,24 @@ test('customer details and instructions cannot pass the prompt allowlist', () =>
   assert.deepEqual(words, ['call']);
   assert.match(opening(shipment), /couldn’t reach you/);
 });
+
+test('uncertain confirmations cannot authorize a return or a booking', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
+  const offer = await turn('Return this parcel');
+  for (const reply of ['Yes?', 'OK 👎', 'Are you sure?']) {
+    const answer = await turn(reply, offer.state);
+    assert.equal(answer.action, undefined);
+    assert.equal(answer.state.proposal, undefined);
+  }
+  for (const message of [
+    "I don't want to pay online, bring it tomorrow evening",
+    "Tomorrow morning won't work. Come in the evening",
+    "Tomorrow morning or afternoon",
+  ]) {
+    const answer = await turn(message);
+    assert.equal(answer.action, undefined);
+    assert.equal(answer.state.proposal, undefined);
+  }
+  assert.equal((await turn('Stop by tomorrow evening')).state.proposal?.kind, 'reattempt');
+  assert.equal((await turn('Don’t message me again')).action?.kind, 'opt-out');
+});
