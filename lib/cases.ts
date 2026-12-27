@@ -12,6 +12,7 @@ import {
 import { TmsError } from "./tms";
 import { isAffirmative, language } from "./agent/intents";
 import { say } from "./agent/copy";
+import { firstContact } from "./agent/policy";
 import { outcomes, type Status, type Item, type Thread } from "./view";
 import type { Ndr, Action, Language } from "./types";
 
@@ -75,14 +76,16 @@ export async function ingest(key: string, ndrs: Ndr[], evaluation = false) {
         phone: "•••• " + raw.customer.phone.slice(-4),
       },
     };
+    const { lang, handoff } = firstContact(ndr);
     const record: RecordData = {
       ndr,
-      state: { lang: ndr.customer.preferred_language ?? "en" },
-      status: "waiting",
+      state: { lang },
+      status: handoff ? "human" : "waiting",
       history: [
         event("Delivery attempt failed", ndr.attempted_at),
         event("NDR received from TMS"),
         bot(opening(ndr)),
+        ...(handoff ? [event("Brand settings require an operator")] : []),
       ],
     };
     return {
@@ -92,7 +95,7 @@ export async function ingest(key: string, ndrs: Ndr[], evaluation = false) {
       contact,
       credential,
       record,
-      due: new Date(Date.now() + delay()),
+      due: handoff ? null : new Date(Date.now() + delay()),
     };
   });
   // The anti-join also covers later NDRs for a customer who already opted out.

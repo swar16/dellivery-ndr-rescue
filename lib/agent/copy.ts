@@ -1,8 +1,15 @@
 import type { Action, Language, Ndr } from '../types';
+import { firstContact } from './policy';
 
 // Keep all outbound wording local. Customer text and model output cannot make a promise.
 const index = { en: 0, hinglish: 1, hi: 2, ta: 3 };
 const copy = {
+  formal: [
+    'Greetings from Dellivery. We are contacting you about your order from',
+    'Namaskar, Dellivery ki taraf se aapke order ke baare mein',
+    'नमस्कार। डेलिवरी से आपके ऑर्डर के संबंध में संदेश',
+    'வணக்கம். உங்கள் ஆர்டர் குறித்து டெல்லிவரியிலிருந்து ஒரு தகவல்',
+  ],
   hello: [
     'Hi! This is Dellivery about your order from',
     'Namaste! Dellivery se aapka order',
@@ -194,8 +201,10 @@ export function say(lang: Language, key: keyof typeof copy): string {
 }
 
 export function opening(ndr: Ndr) {
-  const lang = ndr.customer.preferred_language ?? 'en';
-  const greeting = say(lang, 'hello') + ' ' + ndr.brand + '\n';
+  const { lang, tone, handoff } = firstContact(ndr);
+  const intro = tone === 'brief' ? 'Dellivery ·' : say(lang, tone === 'formal' ? 'formal' : 'hello');
+  const greeting = intro + ' ' + ndr.brand + '\n';
+  if (handoff) return greeting + say(lang, 'handoff');
   switch (ndr.reason_code) {
     case 'ADDRESS_ISSUE':
       return greeting + say(lang, 'address');

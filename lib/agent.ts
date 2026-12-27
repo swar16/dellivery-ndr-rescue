@@ -1,6 +1,7 @@
 import type { Action, Language, Ndr } from './types';
 import { readAddress, pinValid, type Address } from './agent/address';
 import { say } from './agent/copy';
+import { policy } from './agent/policy';
 import { isAffirmative, isStop, language, suggestTopic } from './agent/intents';
 import { allowedDate, requestedDay, requestedSlots, type Slot } from './agent/time';
 
@@ -47,6 +48,24 @@ const negate =
   /\b(do not|don'?t|no|never|not) (?:want (?:to )?)?(?:a |the )?(?:return|cancel|prepaid|online|upi)|(?:return|cancel|online|upi|prepaid) (?:nahi|mat|nhi)|रद्द मत|वापस मत|ஆன்லைன் வேண்டாம்/;
 
 export async function respond(
+  ndr: Ndr,
+  current: AgentState,
+  input: string,
+  serviceable: (pin: string) => Promise<boolean>,
+): Promise<AgentTurn> {
+  const rules = policy(ndr.brand);
+  const lang = language(normalize(input), current.lang);
+  const handoff = (fallback: Language): AgentTurn => ({
+    state: { lang: fallback }, replies: [say(fallback, 'handoff')], close: 'handoff',
+  });
+  if (!rules.languages.includes(lang) && !isStop(input)) return handoff(rules.languages[0]);
+  const result = await decide(ndr, current, input, serviceable);
+  // Gate proposals and confirmed actions. Opt-out cannot be disabled by a brand.
+  const kind = (result.action ?? result.state.proposal)?.kind;
+  return kind && kind !== 'opt-out' && !rules.actions.includes(kind) ? handoff(lang) : result;
+}
+
+async function decide(
   ndr: Ndr,
   current: AgentState,
   input: string,

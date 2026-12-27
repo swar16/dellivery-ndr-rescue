@@ -140,3 +140,15 @@ test('offline intent hints still require consent before dispatch', async () => {
   assert.equal((await turn('yes', answer.state)).action?.kind, 'payment-mode');
   assert.equal((await turn('Could someone please call me back?')).close, 'handoff');
 });
+
+test('brand policy limits language and actions without blocking STOP', async () => {
+  const restricted = { ...shipment, brand: 'Example Store' };
+  assert.match(opening(restricted), /Greetings/);
+  const ask = (input: string, state: AgentState = { lang: 'en' }) =>
+    respond(restricted, state, input, async () => true);
+  assert.equal((await ask('Please send a payment link')).close, 'handoff');
+  assert.equal((await ask('நாளை மாலை')).close, 'handoff');
+  const old = await turn('Please send a payment link');
+  assert.equal((await ask('Yes', old.state)).action, undefined);
+  assert.equal((await ask('STOP', { lang: 'ta' })).action?.kind, 'opt-out');
+});

@@ -1,0 +1,9 @@
+{
+  "Lenskart Lite": { "tone": "formal" },
+  "Snitch": { "tone": "brief" },
+  "Example Store": {
+    "tone": "formal",
+    "languages": ["en", "hi"],
+    "actions": ["reattempt", "address", "rto"]
+  }
+}
