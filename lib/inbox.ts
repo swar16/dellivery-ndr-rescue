@@ -2,12 +2,21 @@ import { db, client, serial } from "./db";
 import { demoKey, scope, ingest } from "./cases";
 import type { Dashboard, Summary } from "./view";
 
-export async function syncFeed(pages = 1, deadline = Date.now() + 40000) {
+const cadence = 5 * 60_000;
+const stale = (last?: Date) => !last || Date.now() - +last >= cadence;
+
+export async function syncFeed(
+  pages = 1,
+  deadline = Date.now() + 40000,
+  onlyIfStale = false,
+) {
   const key = demoKey(),
     tenant = scope(key);
   return serial("feed:" + tenant, async () => {
     const [feed] = await db`select * from rescue_feeds where tenant=${tenant}`;
     if (feed?.next_sync > new Date()) return 0;
+    // A second operator may have refreshed the feed while this request waited.
+    if (onlyIfStale && !stale(feed?.synced_at)) return 0;
     let page = feed?.page ?? 1;
     let added = 0;
     const tms = client(key, deadline);
@@ -26,13 +35,15 @@ export async function syncFeed(pages = 1, deadline = Date.now() + 40000) {
 }
 // The desk polls often. Read just the newest change and feed timestamp when
 // the browser already has a snapshot, avoiding repeated transfers of 2,000 rows.
-export async function deskChanged(revision: string | null) {
-  if (!revision) return true;
+export async function deskState(revision: string | null) {
   const tenant = scope(demoKey());
   const [row] = await db`
     select (select max(updated) from rescue_cases where tenant=${tenant}) as latest,
            (select synced_at from rescue_feeds where tenant=${tenant}) as synced`;
-  return revision !== [Number(row.latest), Number(row.synced)].join("-");
+  return {
+    changed: revision !== [Number(row.latest), Number(row.synced)].join("-"),
+    stale: stale(row.synced),
+  };
 }
 
 export async function dashboard(): Promise<Dashboard> {

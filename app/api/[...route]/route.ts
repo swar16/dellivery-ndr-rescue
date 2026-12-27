@@ -12,7 +12,7 @@ import {
   demoKey,
 } from "../../../lib/cases";
 import { TmsError } from "../../../lib/tms";
-import { dashboard, deskChanged, syncFeed } from "../../../lib/inbox";
+import { dashboard, deskState, syncFeed } from "../../../lib/inbox";
 import { reasons } from "../../../lib/view";
 
 export const runtime = "nodejs";
@@ -32,7 +32,8 @@ async function api(req: Request, ctx: Context) {
       throw missing();
     const deadline = Date.now() + 45000;
     const processed = await runDue(undefined, deadline);
-    const added = process.env.DEMO_MODE === "true" ? await syncFeed(8, deadline) : 0;
+    const added =
+      process.env.DEMO_MODE === "true" ? await syncFeed(8, deadline) : 0;
     return { processed, added };
   }
   if (Number(req.headers.get("content-length")) > 10000)
@@ -65,7 +66,20 @@ async function api(req: Request, ctx: Context) {
   demoKey();
   if (!post && path === "desk") {
     const revision = new URL(req.url).searchParams.get("since");
-    return (await deskChanged(revision)) ? dashboard() : null;
+    const state = await deskState(revision);
+    if (state.stale) {
+      // The same feed lock and rate limiter cover scheduled and desk-driven polls.
+      after(async () => {
+        try {
+          await syncFeed(8, Date.now() + 40000, true);
+        } catch {
+          console.warn("TMS feed refresh delayed");
+        } finally {
+          await requestWakeup();
+        }
+      });
+    }
+    return state.changed ? dashboard() : null;
   }
   if (post && path === "sync") return { added: await syncFeed() };
   if (post && path === "demo") {

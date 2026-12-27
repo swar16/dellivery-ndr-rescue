@@ -317,7 +317,7 @@ export default function Desk({
               {error
                 ? "Check connection"
                 : data?.synced
-                  ? "TMS connected"
+                  ? "Synced " + clock(data.synced)
                   : "Awaiting sync"}
             </span>
             <button
