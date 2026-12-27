@@ -1,8 +1,33 @@
 # Relay · Dellivery NDR Rescue
 
-Relay helps a delivery desk recover a parcel after a failed attempt. The customer talks to an agent in a WhatsApp-style web chat. The operator sees the conversation, the courier's reason for failure and the TMS result on one screen.
+[Open the live desk](https://relay-ndr-swar16.vercel.app) · [Architecture](ARCHITECTURE.md) · [Discovery note](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [CI checks](https://github.com/swar16/dellivery-ndr-rescue/actions/workflows/checks.yml) · [TMS sandbox](https://d2fx6o52qv8n2b.cloudfront.net/)
 
-[Open the live desk](https://relay-ndr-swar16.vercel.app) · [Discovery note](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [CI checks](https://github.com/swar16/dellivery-ndr-rescue/actions/workflows/checks.yml) · [TMS sandbox](https://d2fx6o52qv8n2b.cloudfront.net/)
+## What we built in 3 lines
+
+1. Relay helps customers fix failed deliveries in a WhatsApp-style chat in English, Hinglish, Hindi or Tamil.
+2. Next.js, TypeScript and PostgreSQL power a local intent classifier, customer confirmations and retry-safe updates to Dellivery’s transport system.
+3. Next, we’ll pilot with one brand and compare completed deliveries, returns and cost per extra delivery against a control group.
+
+## Test logins
+
+No login is required. The public desk is a shared sandbox. Use **New chat** to get a disposable shipment, then **Open customer chat** to try the customer view in a separate browser. Anyone with the chat link can send messages. Use fictional information only.
+
+For automated evaluation, supply an independent sandbox tenant key in the first POST below. Never paste credentials into the chat. The live app runs with both demo and evaluation enabled.
+
+## Feature status
+
+| Brief | Implemented in this pilot |
+| --- | --- |
+| M1 · Discovery | [Users, workflow, boundaries, risks and success criteria](docs/discovery.md) |
+| M2 · Integration | Paginated polling, 30 requests per key per minute, retries, backoff, idempotent writes and shipment verification |
+| M3 · Conversation | Five failure reasons, four language modes, slot and address corrections, landmarks, prepaid links, refusal, abuse, one reminder and handoff |
+| M4 · Timeline | Confirmed TMS changes, pending work, retry events, operator actions and per-shipment messages |
+| M5 · Operations | Search, filters, live updates, takeover, manual replies, resuming automation and outcome metrics |
+| M6 · Safety | STOP suppression, financial offer checks, restricted model inputs, masked phones and sanitized error messages |
+| G1 and G2 | [Sample replay](scripts/evaluate.ts), cost calculator and [per-brand tone, action and language settings](config/brands.json) |
+| Bonuses | Live TMS pincode serviceability and Hindi and Tamil script. Outbound voice calls are outside the ₹0 pilot. |
+
+The deployed pilot uses the local classifier. Real WhatsApp messaging, payment collection, staff authentication and final courier delivery scans are outside this demo.
 
 ## Try a rescue
 
@@ -33,7 +58,7 @@ Relay helps a delivery desk recover a parcel after a failed attempt. The custome
 
 ## Run locally
 
-Use Node.js 24, npm and PostgreSQL. Copy the sample settings, then edit the ignored local file.
+Use Node.js 24, npm and PostgreSQL. Copy [`.env.example`](.env.example), then edit the ignored local file.
 
 ```sh
 npm ci
@@ -49,7 +74,7 @@ cp .env.example .env.local
 | `DEMO_MODE` | Set to `true` for the public sandbox desk and customer chat. |
 | `EVAL_ENABLED` | Set to `true` for the contest hooks. Disabled by default. |
 | `REMINDER_MINUTES` | Defaults to 30. Set to 1 in an isolated test environment to shorten both timers. |
-| `OPENROUTER_API_KEY` | Optional. Leave blank for local inference. Only the free router or an explicit `:free` model is accepted. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Optional. Leave the key blank for local inference. Only the free router or an explicit `:free` model is accepted. |
 
 ```sh
 npm run db:setup
@@ -62,11 +87,11 @@ Open [localhost](http://localhost:3000) and choose **Sync TMS**. In another term
 
 Use a Next.js Node deployment with the same runtime variables and the migrated database. Set both flags to `true` for judging. Keep secrets in the host's environment settings. On Vercel, import this repository at the root with the Next.js preset. Check the production URL in a signed-out browser. A temporary tunnel depends on the originating computer staying online.
 
-The [scheduled GitHub Actions workflow](.github/workflows/scheduler.yml) sends an authenticated `POST /api/jobs` to production. Set the repository variable `APP_ORIGIN` to the project's HTTPS production origin ending in `.vercel.app` without a trailing slash. Set the repository secret `JOB_SECRET` to match Vercel. The workflow runs on main with no checkout or repository permissions. It requests a run every five minutes and can also be dispatched manually. [GitHub may delay scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+The [Vercel schedule](vercel.json) publishes to `relay-feed` every 15 minutes. Its [consumer](app/api/queues/poll/route.ts) handles due work and reads up to 20 pages when the last sync is at least five minutes old. [Vercel Hobby scheduling jitter](https://vercel.com/docs/schedules/limits) and TMS outages can delay intake. Monitor the header's last sync and measure time from failure to opening against the 30-minute target.
 
-A run processes up to 500 due conversations, four pending writes and eight feed pages. If the last sync is more than five minutes old, a desk refresh also starts a background poll. A feed lock serializes concurrent imports. The header shows the last successful sync. Check the workflow run history when assessing unattended intake. A five-minute schedule cannot guarantee the 30-minute contact target.
+For recovery, the [manual GitHub workflow](.github/workflows/scheduler.yml) sends an authenticated `POST /api/jobs`. Set the repository variable `APP_ORIGIN` to the project's HTTPS production origin ending in `.vercel.app` without a trailing slash. Set the repository secret `JOB_SECRET` to match Vercel. Run it from Actions on main. This job processes up to 500 due conversations, four pending writes and eight feed pages. An open desk can also refresh eight pages after five minutes of inactivity. A feed lock serializes imports.
 
-Vercel handles delayed reminders independently of the polling schedule. Other hosts need a recurring job to process the deadlines. To replace GitHub Actions with the [Cloudflare Worker](deploy/README.md) or local scheduler, remove the GitHub variable first.
+Delayed reminders use a separate queue. On other hosts, run the [Cloudflare Worker](deploy/README.md) or local scheduler to check due rows and poll the feed.
 
 ### Brand settings
 
@@ -90,15 +115,21 @@ npm test
 npm run typecheck
 npm run build
 npm run test:reminders
+npm run test:integration
+npx tsx scripts/verify-openings.ts /path/to/ndr_events.jsonl
 npm run evaluate -- /path/to/sample_conversations.jsonl
 npm run test:live -- https://your-app.example
 npm run test:live -- https://your-app.example --multilingual
+npm run test:live -- https://your-app.example --edges --desk-enabled
+npm run test:browser -- https://your-app.example
 ```
 
-- Unit tests include a simulated lost write response, exact shipment reconciliation, multilingual confirmations, corrections and safety rules.
-- The reminder test creates and removes a synthetic tenant. It exercises simultaneous scheduler runs, takeover, suppression, handoff, a failed pincode lookup and a paused write with simulated TMS responses. CI runs migrations and this test in a disposable PostgreSQL 17 Docker service. The web app deploys directly to Vercel as Next.js.
+- Unit tests include simulated lost responses, exact shipment reconciliation, malformed API requests, corrections and safety rules. Two date tests exercise 4,176 combinations of explicit and relative dates, slots and language, including Sundays, midnight in IST and leap day.
+- Use a migrated **test** database for reminder and integration checks. These create and remove synthetic tenants, mock upstream requests and exercise competing workers, takeover, suppression, changes of mind, failed lookups and recovery. CI runs migrations and both suites in a disposable PostgreSQL 17 Docker service.
 - Download the [pilot pack](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip) outside the repository. On v1.1, the offline replay matched **279 of 279 conversations with replies**. The other **21** only check that opening and reminder text exists. The harness freezes time on a Monday, simulates service for syntactically valid PINs and disables remote inference. These figures describe the supplied samples. Hidden cases and real service coverage can differ.
-- Live checks send your local sandbox key to the selected origin. Use only a deployment you control and preferably a separate test tenant. The first run creates two fresh shipments for repeated confirmation, abuse and STOP. The multilingual run creates three for Hinglish address correction, Hindi prepaid conversion and Tamil refusal. Each reads back the shipment directly from the sandbox.
+- The opening check covers all 2,000 pilot reports, including 613 with no preferred language. It checks the greeting, absence of shipment details in the opening and reminder, and the STOP decision offline.
+- Live checks send your local sandbox key to the selected origin. Use only a deployment you control and a dedicated test tenant. Space runs on one key at least a minute apart. The first run creates two fresh shipments for repeated confirmation, abuse and STOP. The multilingual run creates three for Hinglish address correction, Hindi prepaid conversion and Tamil refusal. The edge run creates two for parallel confirmations, safety overrides and withdrawn returns. Each reads back the shipment directly from the sandbox. Omit `--desk-enabled` if demo mode is off.
+- The browser test requires Google Chrome and a populated demo desk. It starts two fresh incognito contexts and creates one new demo shipment to test filters, cost inputs, takeover, synchronized replies, STOP and mobile navigation.
 
 ## What counts as a rescue
 
@@ -106,4 +137,12 @@ npm run test:live -- https://your-app.example --multilingual
 
 In **Insights**, enter total spend and a measured increase in deliveries to calculate both costs. No delivery lift is assumed. The ₹10 threshold flags estimates for review. The calculator runs in the browser and discards inputs when leaving Insights.
 
-The pilot uses a web chat. It does not place outbound voice calls, collect payments or operate a real WhatsApp account.
+## AI usage log
+
+| Work | How Codex assisted | How to check it |
+| --- | --- | --- |
+| Discovery and design | Read the client brief, kickoff transcript and sample formats. Drafted the scope, data model and failure controls. | Compare [discovery](docs/discovery.md) and [architecture](ARCHITECTURE.md) with the pilot pack. |
+| Implementation | Wrote and revised the TypeScript agent, multilingual text, TMS client, database operations, desk and deployment configuration. | Trace a customer confirmation from [the route](app/api/%5B...route%5D/route.ts) to [case handling](lib/cases.ts) and the [TMS client](lib/tms.ts). |
+| Testing and fixes | Generated edge cases, reproduced malformed requests and unsafe confirmations, and added regression coverage. Ran CI, sample replay, browser checks and live TMS readbacks. | Run the checks above and inspect [the commit history](https://github.com/swar16/dellivery-ndr-rescue/commits/main/). |
+
+At runtime, handwritten examples support local intent matching. Optional OpenRouter input contains only filtered delivery terms. Neither the classifier nor an external model can authorize a shipment change.
