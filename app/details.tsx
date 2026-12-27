@@ -185,6 +185,73 @@ export function Details({ thread: t }: { thread: Thread }) {
     </aside>
   );
 }
+function RescueCost({ recoveries }: { recoveries: number }) {
+  const [spend, setSpend] = useState("0");
+  const [lift, setLift] = useState("");
+  const rupees = new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+  });
+  const amount = Number(spend);
+  const deliveries = Number(lift);
+  const validCost = spend !== "" && Number.isFinite(amount) && amount >= 0;
+  const validLift =
+    Number.isInteger(deliveries) && deliveries > 0 && deliveries <= recoveries;
+  return (
+    <section className="report">
+      <h3>Cost per rescue</h3>
+      <div className="costGrid">
+        <label>
+          Total pilot cost (₹)
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={spend}
+            onChange={(e) => setSpend(e.target.value)}
+          />
+        </label>
+        <label>
+          Extra deliveries vs control
+          <input
+            type="number"
+            min="0"
+            max={recoveries}
+            placeholder="Unknown"
+            value={lift}
+            onChange={(e) => setLift(e.target.value)}
+          />
+        </label>
+        <div>
+          Per recovery action ({recoveries})
+          <output>
+            {validCost && recoveries ? rupees.format(amount / recoveries) : "—"}
+          </output>
+        </div>
+        <div>
+          Per extra delivery
+          <output>
+            {validCost && validLift ? rupees.format(amount / deliveries) : "—"}
+          </output>
+        </div>
+      </div>
+      <p>
+        {!validCost
+          ? "Enter a nonnegative cost."
+          : lift && !validLift
+            ? deliveries === 0
+              ? "No measured delivery lift."
+              : "Enter a whole number up to the recovery count."
+            : validLift && amount / deliveries > 10
+              ? "Above the ₹10 review threshold."
+              : "The sandbox starts with ₹0 in service fees."}{" "}
+        These estimates stay in this view. Use delivery scans and a comparable
+        control group to measure extra deliveries.
+      </p>
+    </section>
+  );
+}
+
 export function Analytics({
   data,
   select,
@@ -228,6 +295,7 @@ export function Analytics({
         {list("Conversation status", statuses, "status")}
         {list("Language", languages, "lang")}
       </div>
+      <RescueCost recoveries={data.rescued} />
       <section className="report">
         <h3>How to read these metrics</h3>
         <p>
@@ -239,14 +307,6 @@ export function Analytics({
           Rescue rate tracks {data.rescued} reattempts, corrected addresses or
           prepaid links across {data.contacted} contacted shipments. A courier
           delivery scan is still needed to verify the final result.
-        </p>
-        <p>
-          <b>Demo cost per rescue</b>{" "}
-          {data.rescued
-            ? `₹0 (₹0 in service fees across ${data.rescued} recovery actions).`
-            : "— No recovery actions yet."}{" "}
-          Actual cost per delivery saved would require operating costs and a
-          comparison group to measure extra deliveries.
         </p>
         <button className="btn" onClick={() => select("human")}>
           Review cases needing attention
