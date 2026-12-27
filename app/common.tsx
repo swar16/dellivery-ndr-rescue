@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect, type FormEvent } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   CheckCheck,
   Send,
@@ -33,6 +33,29 @@ export const dateLabel = (at: string) =>
   });
 export const terminal = (s: string) =>
   ["resolved", "closed", "stopped"].includes(s);
+
+const support = {
+  en: {
+    human: "Waiting for an operator",
+    taken: "Operator connected",
+    paused: "Automatic replies paused",
+  },
+  hi: {
+    human: "ऑपरेटर का इंतज़ार है",
+    taken: "ऑपरेटर जुड़ गए हैं",
+    paused: "स्वचालित जवाब रुके हुए हैं",
+  },
+  hinglish: {
+    human: "Operator ka intezaar hai",
+    taken: "Operator jud gaye hain",
+    paused: "Auto-replies ruk gaye hain",
+  },
+  ta: {
+    human: "உதவியாளருக்காகக் காத்திருக்கிறோம்",
+    taken: "உதவியாளர் இணைந்துள்ளார்",
+    paused: "தானியங்கு பதில்கள் இடைநிறுத்தப்பட்டுள்ளன",
+  },
+};
 
 export async function api<T>(path: string, body?: object): Promise<T> {
   const res = await fetch(
@@ -129,6 +152,7 @@ export function Chat({
   const pane = useRef<HTMLDivElement>(null);
   const operator = thread.status === "taken" && !customer;
   const closed = terminal(thread.status);
+  const labels = support[thread.lang];
   useEffect(() => {
     if (pane.current) pane.current.scrollTop = pane.current.scrollHeight;
   }, [thread.history.length, busy]);
@@ -136,15 +160,14 @@ export function Chat({
     setText("");
     setError("");
   }, [operator]);
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
+  async function send(message: string) {
+    if (!message.trim() || busy) return;
     setError("");
     setBusy(true);
     try {
       const result = await api<Thread>("cases/" + thread.id, {
         command: operator ? "operator" : "customer",
-        text,
+        text: message,
       });
       onChange(result);
       setText("");
@@ -182,18 +205,45 @@ export function Chat({
         </div>
       )}
       {closed ? (
-        <div className="locked">
+        <div className="locked" role="status">
           <LockKeyhole size={15} />
           {statuses[thread.status]} · Chat closed
+          {customer && thread.status !== "stopped" && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => send("STOP")}
+            >
+              STOP messages
+            </button>
+          )}
         </div>
       ) : (
-        <form className="composer" onSubmit={send}>
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(text);
+          }}
+        >
+          {customer &&
+            (thread.status === "human" || thread.status === "taken") && (
+              <div className="role" role="status">
+                <UserRound />
+                {labels[thread.status]} · {labels.paused}
+              </div>
+            )}
           {!customer && (
             <div className="role">
               {operator ? <UserRound /> : <MessageCircle />}
               {operator ? "Replying as operator" : "Customer simulator"}
               <span>
-                {operator ? "Automation paused" : "Send a test reply"}
+                {operator
+                  ? "Automation paused"
+                  : thread.status === "human"
+                    ? "AI paused · Take over to reply"
+                    : "Send a test reply"}
               </span>
             </div>
           )}

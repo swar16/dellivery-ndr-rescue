@@ -668,6 +668,7 @@ input::placeholder {
 }
 .locked {
   justify-content: center;
+  flex-wrap: wrap;
   padding: 25px;
 }
 .role {
