@@ -27,27 +27,36 @@ export function readAddress(input: string, previous: Address): Address {
   let text = input
     .replace(/^.*?(?:[.।!]\s+)(?=[^.!।]*\d)/u, '')
     .replace(/^.*?\b(?:full address|new address|address is|correct address)\s*[:=-]\s*/i, '');
-  text = trim(text).replace(prefix, '');
-  const pin = text
-    .match(/(?:^|[^0-9])(\d{4,6})(?!\d)/g)
-    ?.at(-1)
-    ?.replace(/\D/g, '');
+  text = trim(text)
+    .replace(
+      /^(?:no[,\s]+)?(?:please )?(?:change (?:it )?to )?(?=(?:(?:my |the )?address|flat|house)\b)/i,
+      '',
+    )
+    .replace(prefix, '');
+  // A four-digit flat number is not a PIN. Multiple candidate PINs need
+  // clarification, or the first one could be saved as part of the street.
+  const candidates = text.match(/\d{5,}/g) ?? [];
+  if (candidates.length > 1) {
+    delete draft.pincode;
+    return draft;
+  }
+  const pin = candidates[0];
   if (pin) {
     draft.pincode = pin;
     const start = text.lastIndexOf(pin);
     text = trim(text.slice(0, start).replace(pinLabel, '') + ' ' + text.slice(start + pin.length));
-  } else if (pinLabel.test(text)) {
+  } else if (pinLabel.test(text) || /^\d+$/.test(text)) {
     delete draft.pincode;
     text = trim(text.split(pinLabel)[0]);
   }
-  // A correction consisting only of a PIN should not overwrite earlier address fields.
-  if (pin && !/\d/.test(text) && !landmarkLabel.test(text) && !landmarkSuffix.test(text)) return draft;
-
-  const city = text.match(/(?:^|[,; ]+)(?:city|शहर|நகரம்)\s*[:=-]?\s+([^,;]+)/i);
+  const city = text.match(/(?:^|[,; ]+)(?:city|शहर|நகரம்)(?:\s*[:=-]\s*|\s+)([^,;]+)/i);
   if (city) {
     draft.city = trim(city[1]);
     text = trim(text.replace(city[0], ''));
   }
+  // A correction consisting only of a PIN or city should not overwrite a landmark.
+  if ((pin || city) && !/\d/.test(text) && !landmarkLabel.test(text) && !landmarkSuffix.test(text))
+    return draft;
 
   const label = landmarkLabel.exec(text);
   if (label) {

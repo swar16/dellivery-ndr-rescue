@@ -227,3 +227,279 @@ test('confirmation instructions must match the proposed action exactly', async (
   const parcel = await turn('Cancel order');
   assert.equal((await turn('Yes send the link', parcel.state)).action, undefined);
 });
+
+test('opt-out instructions win over mixed content without suppressing delivery directions', async () => {
+  const prior = await turn('Return it');
+  for (const text of [
+    'No thanks, STOP',
+    'You idiots! STOP',
+    'Pls stop.',
+    'Do not send me any more messages.',
+    'No more WhatsApp updates please',
+    'Message mat bhejna',
+    'Messages bandh karo',
+    'Mujhe aur calls mat karo',
+    'मुझे मैसेज मत भेजो',
+    'இனி செய்தி அனுப்பாதீர்கள்',
+  ]) {
+    assert.equal(isStop(text), true, text);
+    assert.equal((await turn(text, prior.state)).action?.kind, 'opt-out', text);
+  }
+  for (const text of ['Stop by my house', 'Please stop the delivery', 'Near the bus stop', 'Do not stop'])
+    assert.equal(isStop(text), false, text);
+});
+
+test('uncertain answers, objections and corrections invalidate an address confirmation', async () => {
+  const pins: string[] = [];
+  const ask = (message: string, state: AgentState = { lang: 'en' }) =>
+    respond(shipment, state, message, async (pin) => {
+      pins.push(pin);
+      return true;
+    });
+  const offer = await ask('Flat 10, Test Road, near The Park, PIN 411001');
+  assert.equal(offer.state.proposal?.kind, 'address');
+  for (const text of [
+    'No, that address is wrong',
+    'Please wait',
+    'Yes?',
+    'Yes⁇',
+    'OK 👎',
+    '4110000',
+    'PIN 411001 or 411002',
+    'Actually PIN 411002 not 411001',
+    'Not 411002',
+    'Do not change to flat 15',
+    'Cancel address change',
+    'I do not want my address changed',
+  ]) {
+    const answer = await ask(text, offer.state);
+    assert.equal(answer.action, undefined, text);
+    assert.equal(answer.state.proposal, undefined, text);
+    assert.equal((await ask('Yes', answer.state)).action, undefined, text);
+  }
+  assert.deepEqual(pins, ['411001']);
+  const changed = await ask('PIN 400001, city: Mumbai', offer.state);
+  assert.deepEqual(changed.state.proposal?.body, {
+    line1: 'Flat 10, Test Road',
+    landmark: 'The Park',
+    city: 'Mumbai',
+    pincode: '400001',
+  });
+  assert.deepEqual(pins, ['411001', '400001']);
+  assert.deepEqual((await ask('Yes', changed.state)).action, changed.state.proposal);
+  const moved = await ask('No, change it to Flat 9, Test Lane', changed.state);
+  assert.equal(moved.state.proposal?.body.line1, 'Flat 9, Test Lane');
+});
+
+test('a four-digit flat number can be supplied before the landmark and PIN', async () => {
+  const house = await turn('Flat 1234, Example Road');
+  const landmark = await turn('Near The School', house.state);
+  const pin = await turn('४११००१', landmark.state);
+  assert.deepEqual(pin.state.proposal?.body, {
+    line1: 'Flat 1234, Example Road',
+    landmark: 'The School',
+    city: 'Pune',
+    pincode: '411001',
+  });
+});
+
+test('a customer can change topics or request help during address collection', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
+  const address = await turn('Flat 10, Test Road, near The Park, PIN 411001');
+  for (const text of [
+    'Could someone please call me back?',
+    'I want to speak with someone about tomorrow morning',
+  ]) {
+    const help = await turn(text, address.state);
+    assert.equal(help.close, 'handoff', text);
+    assert.equal(help.state.proposal, undefined);
+  }
+  const day = await turn('Change the date', address.state);
+  assert.equal(day.state.address, undefined);
+  assert.equal(day.state.proposal, undefined);
+  const delivery = await turn('Stop by my house tomorrow morning', day.state);
+  assert.equal(delivery.state.proposal?.kind, 'reattempt');
+  const payment = await turn('Pay with a debit card', address.state);
+  assert.equal(payment.state.proposal?.kind, 'payment-mode');
+});
+
+test('negated or conflicting instructions never turn into the opposite action', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
+  const prior = await turn('Tomorrow morning');
+  for (const text of [
+    'Please don’t send it back',
+    'Do not send the parcel back',
+    'Do not come on Tuesday morning',
+    'Not Monday evening',
+    'Not on 2026-12-23',
+    'Not the day after tomorrow',
+    'कल सुबह मत आना',
+    'நாளை காலை வர வேண்டாம்',
+    'Kal subah mat aana',
+    'कल सुबह घर पर नहीं हूँ',
+    'நாளை காலை வராதீர்கள்',
+    'No, cancel the reattempt',
+    'I need to cancel rescheduling',
+    'I don’t want to change it',
+    'Tomorrow evening or a payment link?',
+    'I do not want to return it',
+  ]) {
+    const answer = await turn(text, prior.state);
+    assert.equal(answer.action, undefined, text);
+    assert.equal(answer.state.proposal, undefined, text);
+    assert.equal((await turn('Yes', answer.state)).action, undefined, text);
+  }
+});
+
+test('a new relative date never silently reuses the previous day', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
+  const prior = await turn('Tomorrow morning');
+  for (const text of [
+    'Next Monday afternoon',
+    'Next week evening',
+    'In four days evening',
+    'In a week',
+    'Yesterday afternoon',
+    'Last Monday evening',
+    'In 2 weeks evening',
+    'In a month',
+  ]) {
+    const answer = await turn(text, prior.state);
+    assert.equal(answer.state.proposal, undefined, text);
+    assert.equal((await turn('Yes', answer.state)).action, undefined, text);
+    assert.match(answer.replies[0], /three days/, text);
+  }
+  const last = await turn('In three days evening', prior.state);
+  assert.equal(last.state.proposal?.body.date, '2026-12-24');
+  assert.equal(last.state.proposal?.body.slot, 'evening');
+});
+
+test('relative dates in all supported languages replace the previous date', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
+  const prior = await turn('Tomorrow morning');
+  for (const text of [
+    'Two days from now evening',
+    '2 din baad shaam',
+    'दो दिन बाद शाम',
+    'இரண்டு நாட்கள் கழித்து மாலை',
+  ]) {
+    const answer = await turn(text, prior.state);
+    assert.equal(answer.state.proposal?.body.date, '2026-12-23', text);
+    assert.equal(answer.state.proposal?.body.slot, 'evening', text);
+    assert.equal(answer.action, undefined);
+  }
+  for (const text of [
+    'No problem, tomorrow evening',
+    'I was not home yesterday, please come tomorrow evening',
+  ]) {
+    const answer = await turn(text);
+    assert.equal(answer.state.proposal?.body.date, '2026-12-22', text);
+  }
+});
+
+test('prepaid eligibility and payment status are enforced through confirmation', async () => {
+  const offer = await turn('Please send a UPI link');
+  for (const text of ['UPI already kar diya', 'मैंने पैसे दे दिये हैं', 'I have paid online already']) {
+    const paid = await turn(text, offer.state);
+    assert.equal(paid.close, 'handoff', text);
+    assert.equal(paid.action, undefined, text);
+  }
+  const changed = await respond(
+    { ...shipment, payment_mode: 'PREPAID' },
+    offer.state,
+    'Yes',
+    async () => true,
+  );
+  assert.equal(changed.action, undefined);
+  assert.equal(changed.state.proposal, undefined);
+});
+
+test('concessions block both operator offers and automated confirmations', async () => {
+  const prior = await turn('Return it');
+  for (const text of [
+    '20% off',
+    'We will deliver for free',
+    'Delivery charges waived',
+    '₹50 rebate',
+    'Paise wapas',
+    'Can you waive the delivery fee?',
+    'Free of cost delivery',
+  ]) {
+    assert.equal(financialOffer(text), true, text);
+    const answer = await turn(text, prior.state);
+    assert.equal(answer.state.proposal, undefined, text);
+    assert.match(answer.replies[0], /can’t promise|vaada nahi/, text);
+  }
+});
+
+test('a bare rejection of a proposal in any language is not consent to return the parcel', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
+  for (const request of [
+    'Tomorrow morning',
+    'Return this parcel',
+    'UPI link please',
+    'Flat 8, Test Road, near Market, pin 411001',
+  ]) {
+    const offer = await turn(request);
+    assert.ok(offer.state.proposal);
+    for (const input of ['I do not want it', 'Nahi chahiye', 'नहीं चाहिए', 'வேண்டாம்', 'வேண்டாம். No']) {
+      const rejection = await turn(input, offer.state);
+      assert.equal(rejection.state.proposal, undefined, input);
+      assert.equal(rejection.action, undefined, input);
+      assert.equal((await turn('Yes', rejection.state)).action, undefined, input);
+    }
+    assert.equal((await turn('मत भेजो संदेश', offer.state)).action?.kind, 'opt-out');
+  }
+});
+
+test('all three slots respect IST calendar limits in four languages across the year boundary', async (t) => {
+  const day = 86_400_000;
+  const start = Date.parse('2026-12-21T00:00:00+05:30');
+  let instant = start;
+  t.mock.method(Date, 'now', () => instant);
+  const slots = ['morning', 'afternoon', 'evening'];
+  const languages = [
+    {
+      times: slots,
+      yes: 'yes',
+      days: ['today', 'tomorrow', 'day after tomorrow', 'in three days', 'in four days'],
+    },
+    {
+      times: ['subah', 'dopahar', 'shaam'],
+      yes: 'haan',
+      days: ['aaj', 'kal', 'parso', '3 din baad', '4 din baad'],
+    },
+    { times: ['सुबह', 'दोपहर', 'शाम'], yes: 'हाँ', days: ['आज', 'कल', 'परसों', 'तीन दिन बाद', 'चार दिन बाद'] },
+    {
+      times: ['காலை', 'மதியம்', 'மாலை'],
+      yes: 'ஆம்',
+      days: ['இன்று', 'நாளை', 'நாளை மறுநாள்', 'மூன்று நாட்கள் கழித்து', 'நான்கு நாட்கள் கழித்து'],
+    },
+  ];
+  const prior = await turn('I never ordered it');
+  for (let d = 0; d < 18; d++) {
+    for (const edge of [0, day - 1]) {
+      instant = start + d * day + edge;
+      for (const { times, days, yes } of languages) {
+        for (const [offset, relative] of days.entries()) {
+          const date = new Date(Date.UTC(2026, 11, 21 + d + offset));
+          for (const [i, slot] of times.entries()) {
+            const request = relative + ' ' + slot;
+            const proposal = await turn(request, prior.state);
+            assert.equal(proposal.action, undefined, request);
+            const confirmation = await turn(yes, proposal.state);
+            if (date.getUTCDay() === 0 || offset > 3) {
+              assert.equal(proposal.state.proposal, undefined, request);
+              assert.equal(confirmation.action, undefined, request);
+            } else {
+              assert.equal(confirmation.action?.kind, 'reattempt', request);
+              assert.equal(confirmation.action.body.date, date.toISOString().slice(0, 10), request);
+              assert.equal(confirmation.action.body.slot, slots[i], request);
+              assert.deepEqual(confirmation.action, proposal.state.proposal, request);
+            }
+          }
+        }
+      }
+    }
+  }
+});

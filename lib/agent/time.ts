@@ -31,13 +31,37 @@ const weekdays = [
   /\bsat(?:urday)?\b|शनिवार|சனி/,
 ];
 
+const dayCounts = [
+  ['zero'],
+  ['a', 'one', 'ek', 'एक', 'ஒரு'],
+  ['two', 'do', 'दो', 'இரண்டு'],
+  ['three', 'teen', 'तीन', 'மூன்று'],
+  ['four', 'chaar', 'char', 'चार', 'நான்கு'],
+  ['five', 'paanch', 'पाँच', 'ஐந்து'],
+  ['six'],
+  ['seven'],
+  ['eight'],
+  ['nine'],
+  ['ten'],
+];
+const relativeDays =
+  /\b(?:in|after) (\d+|[a-z]+) days?\b|(?:^|\s)(\d+|[\p{L}\p{M}]+) (?:days? (?:later|from now)|din baad|दिन बाद|நாட்கள்? கழித்து)/gu;
+
+export function outsideWindow(text: string) {
+  return /\b(?:next (?:week|month|year)|(?:in|after) (?:\d+|a|one|two|three) (?:weeks?|months?)|last (?:week|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/.test(
+    text,
+  );
+}
+
 export function requestedDays(text: string) {
   // Collect all distinct dates. “Tomorrow (Tuesday)” can agree, while
   // “today or Tuesday” needs a choice before asking for confirmation.
   const dates = new Set(text.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []);
   const day = today();
-  for (const offset of text.matchAll(/\b(?:in|after) (\d+) days?\b/g)) {
-    dates.add(iso(day + Math.min(Number(offset[1]), 365)));
+  for (const offset of text.matchAll(relativeDays)) {
+    const n = offset[1] ?? offset[2];
+    const days = /^\d+$/.test(n) ? Number(n) : dayCounts.findIndex((words) => words.includes(n));
+    if (days >= 0) dates.add(iso(day + Math.min(days, 365)));
   }
   // Consume compound expressions before looking for “tomorrow” inside them.
   const twoDays = /\b(day after (?:tomorrow|tmrw)|parso+n?|parson)\b|परसों?|(?:நாளை\s*)?மறுநாள்/g;
@@ -47,8 +71,14 @@ export function requestedDays(text: string) {
   if (/\b(today|tonight|aaj|aj)\b|आज|இன்று/.test(rest)) dates.add(iso(day));
   const weekday = new Date(day * dayMs).getUTCDay();
   weekdays.forEach((pattern, target) => {
-    if (pattern.test(text)) dates.add(iso(day + ((target + 7 - weekday) % 7)));
+    const match = pattern.exec(text);
+    if (!match) return;
+    const offset = (target + 7 - weekday) % 7;
+    // If today is Monday, "next Monday" must never map to today.
+    const next = /\bnext\s+$/.test(text.slice(0, match.index));
+    dates.add(iso(day + (next && offset === 0 ? 7 : offset)));
   });
+  if (!dates.size && /\byesterday\b/.test(text)) dates.add(iso(day - 1));
   return [...dates];
 }
 

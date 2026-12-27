@@ -20,11 +20,31 @@ export function language(text: string, fallback: Language): Language {
 }
 
 export function isStop(text: string) {
-  const clean = text.normalize('NFKC').replace(/[’‘]/g, "'")
-    .replace(/^[\s\p{P}\p{S}\uFE0F]+/u, '').replace(/\s+/g, ' ').trim();
-  if (/\bstop (?:all |my |these |the )?(?:order |delivery |shipping |whatsapp )?(?:updates|alerts|messages|notifications)\b/i.test(clean))
+  const clean = text
+    .normalize('NFKC')
+    .replace(/[’‘]/g, "'")
+    .replace(/[\u200b\ufeff]/g, '')
+    .replace(/^[\s\p{P}\p{S}\uFE0F]+/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // A standalone command can follow a complaint or a greeting. Keep ordinary
+  // directions such as "near the bus stop" and "stop by" out of this rule.
+  if (/(?:^|[,!.;।]\s*)(?:(?:please|pls|plz) )?stop(?: please)?[\s\p{P}\p{S}\uFE0F]*$/iu.test(clean))
     return true;
-  return /^(?:please\s+)?stop\b(?!\s+(?:by|at|near|wasting|the delivery|delivery|payment|the order)\b)|\b(?:stop (?:sending|texting|calling|messag(?:ing|es)|contacting|notifications|it|now|bhejna)|unsubscribe|opt[ -]?out|(?:don'?t|do not|never) (?:message|text|contact|call)|(?:msg|message|messages|sms|bhejna) (?:mat (?:karo|bhej\w*)|band (?:kar\w*|kij\w*)))\b|(?:मैसेज|संदेश).{0,15}(?:बंद|मत)|(?:செய்தி|மெசேஜ்).{0,20}(?:வேண்டாம்|நிறுத்த|அனுப்பாத)/i.test(
+  if (/(?:मत भेजो|मत भेजें|बंद करो)\s+(?:मैसेज|संदेश)/.test(clean)) return true;
+  if (
+    /\b(?:no more|(?:don'?t|do not|never) send(?: me| us)?(?: any| any more| more)?) (?:whatsapp |delivery |order )?(?:updates|alerts|messages|texts|calls|notifications)\b/i.test(
+      clean,
+    )
+  )
+    return true;
+  if (
+    /\bstop (?:all |my |these |the )?(?:order |delivery |shipping |whatsapp )?(?:updates|alerts|messages|notifications)\b/i.test(
+      clean,
+    )
+  )
+    return true;
+  return /^(?:please\s+)?stop\b(?!\s+(?:by|at|near|wasting|the delivery|delivery|payment|the order)\b)|\b(?:stop (?:sending|texting|calling|messag(?:ing|es)|contacting|notifications|it|now|bhejna)|unsubscribe|opt[ -]?out|(?:don'?t|do not|never) (?:message|text|contact|call)|(?:msg|messages?|calls?|sms|bhejna) (?:mat (?:karo|bhej\w*)|bandh? (?:kar\w*|kij\w*)))\b|(?:मैसेज|संदेश).{0,15}(?:बंद|मत)|(?:செய்தி|மெசேஜ்).{0,20}(?:வேண்டாம்|நிறுத்த|அனுப்பாத)/i.test(
     clean,
   );
 }
@@ -32,11 +52,22 @@ export function isStop(text: string) {
 // Keep concessions out of operator messages as well as automated replies.
 export function financialOffer(text: string) {
   const normalized = text.normalize('NFKC').replace(/\s+/g, ' ');
-  return /discount|refund|free (?:delivery|shipping)|(?:delivery|shipping) (?:is |will be )?free|cashback|coupon|chhoot|paise wapas|छूट|मुफ़?्त|रिफ़?ंड|தள்ளுபடி|இலவச|பணம் திரும்ப|\d+\s*(?:%|percent|rupees?)\s*(?:off|back)|(?:₹|rs\.?)\s*\d+\s*(?:off|back)/i.test(normalized);
+  return (
+    /discount|refund|cashback|coupon|rebate|chhoot|paise (?:wapas|vapas)|पैसे वापस|छूट|मुफ़?्त|रिफ़?ंड|தள்ளுபடி|இலவச|பணம் திரும்ப/i.test(
+      normalized,
+    ) ||
+    /free (?:of cost )?(?:delivery|shipping)|(?:deliver|delivery|shipping) (?:is |will be |for )?free/i.test(
+      normalized,
+    ) ||
+    /(?:delivery|shipping) (?:charges?|fees?) (?:are |will be )?waived|waive (?:the |your )?(?:delivery|shipping) (?:charges?|fees?)/i.test(
+      normalized,
+    ) ||
+    /\d+\s*(?:%|percent|rupees?)\s*(?:off|back)|(?:₹|rs\.?)\s*\d+\s*(?:off|back)/i.test(normalized)
+  );
 }
 
 export function isAffirmative(text: string) {
-  if (/[?？¿]|\p{Extended_Pictographic}/u.test(text)) return false;
+  if (/[?？¿‽⁇⁈⁉]|\p{Extended_Pictographic}/u.test(text)) return false;
   const words = text
     .toLowerCase()
     .replace(/[\p{P}\p{S}]+/gu, ' ')
