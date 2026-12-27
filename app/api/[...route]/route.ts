@@ -14,7 +14,7 @@ import { dashboard, syncFeed } from "../../../lib/inbox";
 import { reasons } from "../../../lib/view";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 60;
 type Context = { params: Promise<{ route: string[] }> };
 const message = z.string().trim().min(1).max(1500);
 const missing = () => new RequestError(404, "Not found");
