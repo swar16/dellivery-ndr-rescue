@@ -1,5 +1,5 @@
 // node --env-file=.env.local scripts/verify-live.mjs <app-origin>
-// Mutates two new shipments in the sandbox tenant named by TMS_API_KEY.
+// Mutates two new shipments in the tenant named by TMS_API_KEY, or three with --multilingual.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -61,9 +61,9 @@ async function run() {
     return result;
   }
 
-  async function start() {
+  async function start(reason_code = 'CUSTOMER_NOT_REACHABLE', language = 'en') {
     const { awb } = await tms('sandbox/ndr', {
-      reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'Demo',
+      reason_code, language, customer_name: 'Demo',
     });
     check(typeof awb === 'string' && awb.length, 'missing sandbox AWB');
     const shipment = () => tms('shipments/' + encodeURIComponent(awb));
@@ -77,6 +77,39 @@ async function run() {
       return result.messages.map(m => m.text).join('\n');
     }
     return { before, shipment, send };
+  }
+
+  if (process.argv.includes('--multilingual')) {
+    stage = 'Hinglish address with unserved PIN';
+    const address = await start('ADDRESS_ISSUE', 'hinglish');
+    const invalid = await address.send('Flat 24, Demo Road, Demo Park ke paas, pin 999999');
+    check(/delivery nahi/i.test(invalid), 'unserved PIN was not rejected');
+    const proposal = await address.send('560038');
+    check(proposal.includes('560038') && /Demo Park/.test(proposal), 'missing corrected PIN or landmark');
+    check(isDeepStrictEqual((await address.shipment()).timeline, address.before.timeline),
+      'address changed without approval');
+    await address.send('Haan sahi hai');
+    const updated = await address.shipment();
+    check(updated.address.pincode === '560038' && updated.address.landmark === 'Demo Park' &&
+      updated.address.line1 === 'Flat 24, Demo Road', 'corrected address did not persist');
+    console.log('PASS  Hinglish PIN rejection, correction and confirmed address');
+
+    stage = 'Hindi prepaid switch';
+    const cod = await start('COD_NOT_READY', 'hi');
+    check(/लिंक/.test(await cod.send('ऑनलाइन भुगतान करना है')), 'missing Hindi confirmation');
+    const answer = await cod.send('हाँ');
+    const charge = await cod.shipment();
+    check(charge.payment_mode === 'PREPAID_PENDING' && charge.payment_link?.startsWith('https://') &&
+      answer.includes(charge.payment_link), 'expected TMS payment link');
+    console.log('PASS  Hindi prepaid confirmation and TMS-supplied payment link');
+
+    stage = 'Tamil return';
+    const refusal = await start('CUSTOMER_REFUSED', 'ta');
+    check(/திருப்பி/.test(await refusal.send('எனக்கு இந்த ஆர்டர் வேண்டாம்')), 'missing Tamil confirmation');
+    await refusal.send('ஆம்');
+    check((await refusal.shipment()).status === 'RTO_CONFIRMED', 'return was not recorded');
+    console.log('PASS  Tamil refusal, confirmation and return to origin');
+    return;
   }
 
   stage = 'booking';
