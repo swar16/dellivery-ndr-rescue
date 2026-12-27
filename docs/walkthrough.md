@@ -29,7 +29,14 @@ Be ready to distinguish two failures. Reusing an idempotency key prevents duplic
 - Review first-contact delay, reply rate, unresolved age, handoffs and corrected bookings daily. Break results down by reason and language, including missing language preferences.
 - Investigate every duplicate booking, unauthorized action, post-STOP contact or exposed personal detail. Pause the affected workflow while investigating.
 - Compare completed reattempts, deliveries and RTOs once outcomes mature. Separate pending shipments. Estimate incremental deliveries from the difference in delivery rates times the pilot group size. If the difference is zero or negative, report no measured lift.
-- Explain the trade-off. The web chat makes the confirmation and dispatch path testable at ₹0. Voice fallback and per-brand customization can follow evidence that the core flow helps.
+- Explain the trade-off. Web chat makes confirmation and dispatch testable at ₹0. Brand settings limit actions and languages. Voice fallback would need a consent process and a call budget.
+
+## Code to open during the demo
+
+1. In [the route handler](../app/api/%5B...route%5D/route.ts), follow the incoming AWB and key through `start`, then step through a customer message in `turn`.
+2. In [the agent](../lib/agent.ts), show how a proposal survives until an explicit confirmation. In [the local classifier](../lib/agent/local-intent.ts), explain how uncommon shared terms carry more weight and why two competing matches lead to clarification.
+3. In [the case handler](../lib/cases.ts), show `dispatch` saving the operation before the network request. In [the client](../lib/tms.ts), find where each retry reuses the same key. Run `npm test` to show how a lost response is simulated.
+4. In [the scheduler test](../scripts/verify-reminders.ts), show two simultaneous calls to `runDue`. Explain why contact locks and a fresh read protect customers who have just replied or opted out.
 
 ## Before sharing the link
 
