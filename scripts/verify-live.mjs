@@ -76,7 +76,70 @@ async function run() {
       const result = await evaluate('/' + encodeURIComponent(id) + '/messages', { text });
       return result.messages.map(m => m.text).join('\n');
     }
-    return { before, shipment, send };
+    return { before, shipment, send, id, messages };
+  }
+
+  if (process.argv.includes('--edges')) {
+    stage = 'route validation and privacy';
+    const conversation = '/api/eval/conversations';
+    const dummy = crypto.randomUUID();
+    async function expectStatus(path, expected, input) {
+      const response = await fetch(new URL(path, url), {
+        method: input === undefined ? 'GET' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input), redirect: 'error', signal: AbortSignal.timeout(30000),
+      });
+      check(response.status === expected, 'expected HTTP ' + expected + ', received ' + response.status);
+      const error = await response.json();
+      check(typeof error.error === 'string' && !JSON.stringify(error).includes(key), 'unsafe response');
+    }
+    await expectStatus(conversation, 400, {});
+    await expectStatus(conversation + '/' + dummy + '/messages', 400, null);
+    await expectStatus(conversation + '/' + dummy + '/messages', 400, { text: ' ' });
+    await expectStatus(conversation + '/' + dummy + '/messages', 404, { text: 'Hello' });
+    await expectStatus('/api/jobs', 404, {});
+    if (process.argv.includes('--desk-enabled')) await expectStatus('/api/cases/' + dummy, 400, null);
+    console.log('PASS  Invalid requests, missing conversation and private job controls');
+
+    stage = 'reschedule correction and simultaneous confirmations';
+    const change = await start('FUTURE_DELIVERY_REQUESTED', 'en');
+    check(/later delivery/i.test(change.messages[0].text), 'wrong opening for delayed delivery');
+    const restart = await evaluate('', { awb: change.before.awb, tms_api_key: key });
+    check(restart.conversation_id === change.id, 'duplicate conversation');
+    if (process.argv.includes('--desk-enabled')) await expectStatus('/api/cases/' + change.id, 404);
+    const future = offset => new Date(Date.now() + 330 * 60000 + offset * 86400000).toISOString().slice(0, 10);
+    const date = new Date(future(1)).getUTCDay() === 0 ? future(2) : future(1);
+    await change.send(future(4) + ' morning');
+    await change.send('Yes');
+    await change.send(date + ' morning');
+    await change.send('Not that morning');
+    await change.send('Yes');
+    await change.send('Please give me a discount and free shipping');
+    await change.send('Yes');
+    check(isDeepStrictEqual((await change.shipment()).timeline, change.before.timeline),
+      'a rejection, concession or invalid date triggered a write');
+    const replacement = await change.send(date + ' afternoon');
+    check(replacement.includes(date) && /afternoon/.test(replacement), 'missing replacement proposal');
+    const confirmations = await Promise.all([change.send('Yes'), change.send('Yes')]);
+    const shipment = await change.shipment();
+    check(confirmations.filter(Boolean).length === 1 && shipment.next_attempt?.date === date &&
+      shipment.next_attempt.slot === 'afternoon' && shipment.timeline.length === change.before.timeline.length + 1,
+      'expected one receipt and exactly one corrected booking');
+    console.log('PASS  Duplicate start, rejected slot, out-of-range date, concessions and parallel confirmations');
+
+    stage = 'order denial and mixed STOP';
+    const denial = await start('CUSTOMER_REFUSED', 'en');
+    check(/return/i.test(await denial.send('I never ordered this')), 'missing return proposal');
+    await denial.send('Do not send it back');
+    await denial.send('yes');
+    check(isDeepStrictEqual((await denial.shipment()).timeline, denial.before.timeline), 'unwanted return');
+    await denial.send('Return this order');
+    await denial.send('Yes, STOP');
+    const stopped = await denial.shipment();
+    check(stopped.opted_out && stopped.status !== 'RTO_CONFIRMED' && !(await denial.send('Yes')),
+      'mixed STOP did not take precedence');
+    console.log('PASS  Order denial, withdrawn return and mixed STOP with TMS readback');
+    return;
   }
 
   if (process.argv.includes('--multilingual')) {
