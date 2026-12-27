@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { opening, receipt, respond, type AgentState } from '../lib/agent';
-import { safeTokens } from '../lib/agent/intents';
+import { financialOffer, isStop, safeTokens } from '../lib/agent/intents';
 import type { Language, Ndr } from '../lib/types';
 
 const shipment: Ndr = {
@@ -21,6 +21,15 @@ const shipment: Ndr = {
 
 const turn = (message: string, state: AgentState = { lang: 'en' }) =>
   respond(shipment, state, message, async (pin) => pin === '411001');
+
+test('recognize decorated opt-outs and protect against financial promises', () => {
+  for (const stop of ['🚫 STOP', 'Stop delivery updates', 'Please stop WhatsApp messages', 'STOP!'])
+    assert.ok(isStop(stop));
+  assert.equal(isStop('Stop by my house tomorrow'), false);
+  for (const offer of ['We can give you 10% off', 'Delivery is free', '₹100 back', 'मुफ्त डिलीवरी'])
+    assert.ok(financialOffer(offer));
+  assert.equal(financialOffer('Your COD amount is ₹500.'), false);
+});
 
 test('date and slot are confirmed in each language before a reattempt', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
@@ -123,7 +132,7 @@ test('uncertain confirmations cannot authorize a return or a booking', async (t)
   for (const message of [
     "I don't want to pay online, bring it tomorrow evening",
     "Tomorrow morning won't work. Come in the evening",
-    "Tomorrow morning or afternoon",
+    'Tomorrow morning or afternoon',
   ]) {
     const answer = await turn(message);
     assert.equal(answer.action, undefined);
@@ -153,7 +162,7 @@ test('brand policy limits language and actions without blocking STOP', async () 
   assert.equal((await ask('STOP', { lang: 'ta' })).action?.kind, 'opt-out');
 });
 
-test('multiple days and unavailable slots require a new choice, including across languages', async t => {
+test('multiple days and unavailable slots require a new choice, including across languages', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-21T16:00:00+05:30'));
   const prior = await turn('Tomorrow morning');
   for (const text of [
@@ -199,7 +208,7 @@ test('declining a payment method does not cancel the order or switch it to prepa
   assert.equal(paid.action, undefined);
 });
 
-test('confirmation instructions must match the proposed action exactly', async t => {
+test('confirmation instructions must match the proposed action exactly', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-21T14:00:00+05:30'));
   for (const [request, yes] of [
     ['Not ordered', 'Yes cancel it'],

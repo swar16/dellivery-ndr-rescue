@@ -62,7 +62,8 @@ const wantsToKeep =
 const confirmations: Partial<Record<Action['kind'], RegExp>> = {
   rto: /^(?:(?:cancel|return)(?: it| this| the parcel| the order)?|send it back|wapas bhej do|cancel karo|वापस भेज दें|रद्द कीजिए|திருப்பி அனுப்புங்கள்)$/,
   reattempt: /^(?:reschedule|book it|schedule it|deliver it|try again|bhej do|भेज दीजिए|அனுப்புங்கள்)$/,
-  'payment-mode': /^(?:send (?:me )?(?:a |the )?(?:payment |upi )?link|switch to prepaid|link bhej do|लिंक भेजें|இணைப்பை அனுப்பவும்)$/,
+  'payment-mode':
+    /^(?:send (?:me )?(?:a |the )?(?:payment |upi )?link|switch to prepaid|link bhej do|लिंक भेजें|இணைப்பை அனுப்பவும்)$/,
   address: /^(?:(?:update|change|confirm) (?:it|(?:my |the )?address)|पता बदल दें|முகவரியை மாற்றவும்)$/,
 };
 
@@ -82,7 +83,9 @@ export async function respond(
   const rules = policy(ndr.brand);
   const lang = language(normalize(input), current.lang);
   const handoff = (fallback: Language): AgentTurn => ({
-    state: { lang: fallback }, replies: [say(fallback, 'handoff')], close: 'handoff',
+    state: { lang: fallback },
+    replies: [say(fallback, 'handoff')],
+    close: 'handoff',
   });
   if (!rules.languages.includes(lang) && !isStop(input)) return handoff(rules.languages[0]);
   const result = await decide(ndr, current, input, serviceable);
@@ -115,7 +118,11 @@ async function decide(
   if (human.test(text)) return { ...reply(t('handoff')), close: 'handoff' };
   if (incentive.test(text)) return reply(t('noPromise'));
   if (paidAlready.test(text)) return { ...reply(t('handoff')), close: 'handoff' };
-  if (declinePayment.test(text) || negate.test(text) || /^(no|nope|nah|nahi|nhi|नहीं|नही|இல்லை)[.!। ]*$/.test(text))
+  if (
+    declinePayment.test(text) ||
+    negate.test(text) ||
+    /^(no|nope|nah|nahi|nhi|नहीं|नही|இல்லை)[.!। ]*$/.test(text)
+  )
     return reply(t('clarify'));
 
   if (confirms(text, current.proposal)) {

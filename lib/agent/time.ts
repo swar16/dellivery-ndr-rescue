@@ -12,8 +12,13 @@ function iso(day: number) {
 export function allowedDate(date: string) {
   const start = today();
   const parsed = new Date(date + 'T00:00:00Z');
-  return date >= iso(start) && date <= iso(start + 3) && Number.isFinite(parsed.getTime()) &&
-    parsed.toISOString().slice(0, 10) === date && parsed.getUTCDay() !== 0;
+  return (
+    date >= iso(start) &&
+    date <= iso(start + 3) &&
+    Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === date &&
+    parsed.getUTCDay() !== 0
+  );
 }
 
 const weekdays = [
@@ -50,7 +55,8 @@ export function requestedDays(text: string) {
 export function requestedSlots(text: string): Slot[] {
   const slots: Slot[] = [];
   if (/\b(morning|subah|subha|savera|savere)\b|सुबह|सवेरे|காலை/.test(text)) slots.push('morning');
-  if (/\b(afternoon|noon|dopahar|dophar|dopehar|dupehar)\b|दोपहर|மதியம்|பிற்பகல்/.test(text)) slots.push('afternoon');
+  if (/\b(afternoon|noon|dopahar|dophar|dopehar|dupehar)\b|दोपहर|மதியம்|பிற்பகல்/.test(text))
+    slots.push('afternoon');
   if (/\b(evening|eve|shaam|sham|tonight)\b|शाम|மாலை/.test(text)) slots.push('evening');
   return slots;
 }

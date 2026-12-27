@@ -10,7 +10,7 @@ import {
   type AgentState,
 } from "./agent";
 import { TmsError } from "./tms";
-import { isAffirmative, language } from "./agent/intents";
+import { financialOffer, isAffirmative, language } from "./agent/intents";
 import { say } from "./agent/copy";
 import { firstContact } from "./agent/policy";
 import { outcomes, type Status, type Item, type Thread } from "./view";
@@ -120,7 +120,7 @@ export async function start(key: string, awb: string) {
   return {
     conversation_id: row.id,
     messages:
-      row.record.status === "stopped"
+      row.record.status === "stopped" || (await suppressed(row.contact))
         ? []
         : [{ text: row.record.history[2].text }],
   };
@@ -222,7 +222,11 @@ async function dispatch(row: Case, deadline?: number) {
   }
   r.history.push(event("TMS confirmed · " + outcomes[kind]));
   if (!stop) r.history.push(bot(receipt(r.state.lang, kind, link)));
-  r.outcome = kind;
+  // Opting out of contact does not cancel or undo a confirmed shipment update.
+  if (!stop || !r.outcome) {
+    r.outcome = kind;
+    r.finished = now();
+  }
   if (kind === "reattempt") r.next = body.date + " · " + body.slot;
   if (kind === "address")
     r.ndr.address = {
@@ -232,7 +236,6 @@ async function dispatch(row: Case, deadline?: number) {
       pincode: body.pincode,
     };
   if (kind === "payment-mode") r.ndr.payment_mode = "PREPAID_PENDING";
-  r.finished = now();
   r.status = stop ? "stopped" : "resolved";
   delete r.operation;
   row.due = null;
@@ -288,11 +291,7 @@ export async function turn(
     } else if (command === "operator") {
       if (r.status !== "taken")
         throw new RequestError(409, "Take over before replying.");
-      if (
-        /discount|refund|free (delivery|shipping)|cashback|chhoot|paise wapas|छूट|मुफ़?्त|रिफंड|தள்ளுபடி|இலவச|பணம் திரும்ப/i.test(
-          text,
-        )
-      )
+      if (financialOffer(text))
         throw new RequestError(
           422,
           "Keep replies about the delivery. Financial offers are disabled.",

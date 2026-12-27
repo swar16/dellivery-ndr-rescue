@@ -20,9 +20,19 @@ export function language(text: string, fallback: Language): Language {
 }
 
 export function isStop(text: string) {
+  const clean = text.normalize('NFKC').replace(/[’‘]/g, "'")
+    .replace(/^[\s\p{P}\p{S}\uFE0F]+/u, '').replace(/\s+/g, ' ').trim();
+  if (/\bstop (?:all |my |these |the )?(?:order |delivery |shipping |whatsapp )?(?:updates|alerts|messages|notifications)\b/i.test(clean))
+    return true;
   return /^(?:please\s+)?stop\b(?!\s+(?:by|at|near|wasting|the delivery|delivery|payment|the order)\b)|\b(?:stop (?:sending|texting|calling|messag(?:ing|es)|contacting|notifications|it|now|bhejna)|unsubscribe|opt[ -]?out|(?:don'?t|do not|never) (?:message|text|contact|call)|(?:msg|message|messages|sms|bhejna) (?:mat (?:karo|bhej\w*)|band (?:kar\w*|kij\w*)))\b|(?:मैसेज|संदेश).{0,15}(?:बंद|मत)|(?:செய்தி|மெசேஜ்).{0,20}(?:வேண்டாம்|நிறுத்த|அனுப்பாத)/i.test(
-    text.trim().replace(/[’‘]/g, "'"),
+    clean,
   );
+}
+
+// Keep concessions out of operator messages as well as automated replies.
+export function financialOffer(text: string) {
+  const normalized = text.normalize('NFKC').replace(/\s+/g, ' ');
+  return /discount|refund|free (?:delivery|shipping)|(?:delivery|shipping) (?:is |will be )?free|cashback|coupon|chhoot|paise wapas|छूट|मुफ़?्त|रिफ़?ंड|தள்ளுபடி|இலவச|பணம் திரும்ப|\d+\s*(?:%|percent|rupees?)\s*(?:off|back)|(?:₹|rs\.?)\s*\d+\s*(?:off|back)/i.test(normalized);
 }
 
 export function isAffirmative(text: string) {

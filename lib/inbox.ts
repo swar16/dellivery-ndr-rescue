@@ -50,7 +50,7 @@ export async function dashboard(): Promise<Dashboard> {
       updated desc,record#>>'{ndr,attempted_at}' desc,id`,
     db`select page,synced_at from rescue_feeds where tenant=${tenant}`,
   ]);
-  const resolved = rows.filter((r) => r.status === "resolved");
+  const resolved = rows.filter((r) => r.outcome && r.outcome !== "opt-out");
   const seconds = resolved
     .map((r) => Math.max(0, r.seconds ?? 0))
     .sort((a, b) => a - b);
