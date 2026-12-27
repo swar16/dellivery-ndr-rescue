@@ -175,6 +175,7 @@ export function present(row: Case): Thread {
     items: ndr.items.map((item) => item.name),
     history,
     next,
+    reviewRequired: !!row.record.operation && !row.due && status !== "stopped",
   };
 }
 
@@ -189,7 +190,7 @@ async function suppressed(contact: string) {
 async function dispatch(row: Case, deadline?: number) {
   const r = row.record,
     op = r.operation!;
-  const { kind, body } = op.action;
+  const { kind } = op.action;
   const stop = kind === "opt-out";
   op.tries++;
   r.status = stop ? "stopped" : "pending";
@@ -220,8 +221,20 @@ async function dispatch(row: Case, deadline?: number) {
     await save(row);
     return;
   }
-  r.history.push(event("TMS confirmed · " + outcomes[kind]));
-  if (!stop) r.history.push(bot(receipt(r.state.lang, kind, link)));
+  await finish(row, false, link);
+}
+
+async function finish(row: Case, reviewed: boolean, link?: string) {
+  const r = row.record;
+  const { kind, body } = r.operation!.action;
+  const stop = kind === "opt-out";
+  r.history.push(
+    event(
+      (reviewed ? "Verified in TMS · " : "TMS confirmed · ") + outcomes[kind],
+    ),
+  );
+  if (!stop && !reviewed)
+    r.history.push(bot(receipt(r.state.lang, kind, link)));
   // Opting out of contact does not cancel or undo a confirmed shipment update.
   if (!stop || !r.outcome) {
     r.outcome = kind;
@@ -242,7 +255,8 @@ async function dispatch(row: Case, deadline?: number) {
   await save(row);
 }
 
-export type Command = "customer" | "take" | "release" | "operator" | "retry";
+export type Command =
+  "customer" | "take" | "release" | "operator" | "reconcile";
 export async function turn(
   id: string,
   command: Command,
@@ -272,8 +286,26 @@ export async function turn(
         tries: 0,
       };
       await dispatch(row);
-    } else if (command === "retry" && r.operation) {
-      await dispatch(row);
+    } else if (command === "reconcile") {
+      if (r.status !== "taken" || !r.operation || row.due)
+        throw new RequestError(409, "Take over a paused update first.");
+      // The customer may have changed their mind. This command only reads TMS.
+      if (
+        !(await client(unseal(row.credential)).matches(
+          r.ndr.awb,
+          r.operation.action,
+        ))
+      ) {
+        r.history.push(
+          event("Original action not verified · dispatch review required"),
+        );
+        await save(row);
+        throw new RequestError(
+          409,
+          "The shipment differs from the request. Check with dispatch before making a correction.",
+        );
+      }
+      await finish(row, true);
     } else if (["resolved", "closed"].includes(r.status)) {
       return [];
     } else if (command === "take" || command === "release") {
@@ -320,9 +352,27 @@ export async function turn(
         await save(row);
       } else {
         const tms = client(unseal(row.credential));
-        const answer = await respond(r.ndr, r.state, text, (pin) =>
-          tms.serviceable(pin),
-        );
+        // Persist the correction, cancel the reminder and invalidate the old
+        // proposal before waiting on serviceability or remote inference.
+        const previous = r.state;
+        r.state = { lang: language(text, previous.lang) };
+        r.status = "active";
+        await save(row);
+        let answer;
+        try {
+          answer = await respond(r.ndr, previous, text, (pin) =>
+            tms.serviceable(pin),
+          );
+        } catch (e) {
+          if (!(e instanceof TmsError)) throw e;
+          r.status = "human";
+          r.history.push(
+            event("PIN check unavailable · sent to ops"),
+            bot(say(r.state.lang, "handoff")),
+          );
+          await save(row);
+          return [{ text: say(r.state.lang, "handoff") }];
+        }
         r.state = answer.state;
         r.status =
           answer.close === "abuse"

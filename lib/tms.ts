@@ -113,6 +113,11 @@ export class Tms {
     return this.request<Shipment>('/shipments/' + encodeURIComponent(awb));
   }
 
+  async matches(awb: string, action: Action) {
+    const actual = await this.shipment(awb);
+    return actual?.awb === awb && Boolean(applied(actual, action));
+  }
+
   async serviceable(pin: string): Promise<boolean> {
     if (!/^[1-9]\d{5}$/.test(pin)) return false;
     const result = await this.request<{ valid: boolean; serviceable: boolean }>('/pincodes/' + pin);

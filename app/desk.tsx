@@ -228,7 +228,9 @@ export default function Desk({
       if (name === "sync") {
         const { added } = await api<{ added: number }>("sync", {});
         await refresh();
-        notice(added ? added + " shipments added" : "Inbox up to date");
+        notice(
+          added ? added + " shipments added" : "No new shipments on this page",
+        );
       } else if (name === "demo") {
         const result = await api<{ id: string }>("demo", body);
         await refresh();
@@ -240,6 +242,7 @@ export default function Desk({
         notice("Sandbox conversation started");
       } else if (item) {
         update(await api<Thread>("cases/" + item.id, { command: name }));
+        if (name === "reconcile") notice("Original update verified in TMS");
       }
     } catch (e) {
       fail((e as Error).message);
@@ -515,11 +518,27 @@ export default function Desk({
                         className="btn take"
                         disabled={!!working || item.status === "pending"}
                         onClick={() =>
-                          action(item.status === "taken" ? "release" : "take")
+                          action(
+                            item.status !== "taken"
+                              ? "take"
+                              : item.reviewRequired
+                                ? "reconcile"
+                                : "release",
+                          )
                         }
                       >
-                        {item.status === "taken" ? <Bot /> : <Headset />}
-                        {item.status === "taken" ? "Resume AI" : "Take over"}
+                        {item.status !== "taken" ? (
+                          <Headset />
+                        ) : item.reviewRequired ? (
+                          <RefreshCw />
+                        ) : (
+                          <Bot />
+                        )}
+                        {item.status !== "taken"
+                          ? "Take over"
+                          : item.reviewRequired
+                            ? "Check TMS"
+                            : "Resume AI"}
                       </button>
                     )}
                   </div>

@@ -82,7 +82,7 @@ async function api(req: Request, ctx: Context) {
     if (post) {
       const input = await req.json();
       const command = z
-        .enum(["customer", "operator", "take", "release", "retry"])
+        .enum(["customer", "operator", "take", "release", "reconcile"])
         .parse(input.command);
       await turn(
         id,

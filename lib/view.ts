@@ -49,6 +49,7 @@ export type Summary = {
   outcome?: Action["kind"];
 };
 export type Thread = Summary & {
+  reviewRequired: boolean;
   amount: number;
   payment: string;
   attempted: string;
