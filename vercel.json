@@ -1,7 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
+  "schedules": {
+    "poll-ndr": { "schedule": "*/15 * * * *", "topic": "relay-feed" }
+  },
   "functions": {
+    "app/api/queues/poll/route.ts": {
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "relay-feed", "retryAfterSeconds": 120 }
+      ]
+    },
     "app/api/queues/reminders/route.ts": {
       "experimentalTriggers": [
         { "type": "queue/v2beta", "topic": "relay-due", "retryAfterSeconds": 60 }

@@ -1,8 +1,6 @@
-name: Poll TMS and process reminders
+name: Manually poll TMS and process reminders
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "*/5 * * * *"
 permissions: {}
 concurrency:
   group: rescue-jobs
