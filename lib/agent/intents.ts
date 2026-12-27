@@ -1,4 +1,5 @@
 import type { Language } from '../types';
+import { localIntent } from './local-intent';
 
 export function language(text: string, fallback: Language): Language {
   if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
@@ -62,6 +63,8 @@ export function safeTokens(text: string) {
 
 const topics = ['return', 'prepaid', 'address', 'reschedule', 'human', 'unknown'] as const;
 export async function suggestTopic(text: string) {
+  const inferred = localIntent(text);
+  if (inferred) return inferred;
   const key = process.env.OPENROUTER_API_KEY;
   const model = process.env.OPENROUTER_MODEL || 'openrouter/free';
   const words = safeTokens(text);

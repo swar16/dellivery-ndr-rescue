@@ -132,3 +132,11 @@ test('uncertain confirmations cannot authorize a return or a booking', async (t)
   assert.equal((await turn('Stop by tomorrow evening')).state.proposal?.kind, 'reattempt');
   assert.equal((await turn('Don’t message me again')).action?.kind, 'opt-out');
 });
+
+test('offline intent hints still require consent before dispatch', async () => {
+  const answer = await turn('Could I pay with a debit card?');
+  assert.equal(answer.action, undefined);
+  assert.equal(answer.state.proposal?.kind, 'payment-mode');
+  assert.equal((await turn('yes', answer.state)).action?.kind, 'payment-mode');
+  assert.equal((await turn('Could someone please call me back?')).close, 'handoff');
+});
