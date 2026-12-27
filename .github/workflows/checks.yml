@@ -29,11 +29,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
-      - name: Check reminders and takeover in an isolated Postgres container
+      - name: Exercise case handling, TMS recovery and timers in isolated Postgres
         env:
           DATABASE_URL: postgres://postgres:ephemeral@127.0.0.1:${{ job.services.postgres.ports[5432] }}/relay_test
         run: |
           export RESCUE_SECRET="$(openssl rand -hex 32)"
           npm run db:setup
           npm run test:reminders
+          npm run test:integration
       - run: npm run build

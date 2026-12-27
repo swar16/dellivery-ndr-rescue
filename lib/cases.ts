@@ -120,7 +120,8 @@ export async function start(key: string, awb: string) {
   return {
     conversation_id: row.id,
     messages:
-      row.record.status === "stopped" || (await suppressed(row.contact))
+      ["resolved", "closed", "stopped"].includes(row.record.status) ||
+      (await suppressed(row.contact))
         ? []
         : [{ text: row.record.history[2].text }],
   };
@@ -272,7 +273,18 @@ export async function turn(
     if (stopped) return [];
     if (command === "customer" && isStop(text)) {
       // Stop locally even if the upstream service is unavailable.
-      await db`insert into rescue_suppressed(contact) values(${row.contact}) on conflict do nothing`;
+      // Other open NDRs for this contact must also disappear from the active
+      // queue immediately, even when takeover already cancelled their timer.
+      const notice = event("Contact opted out on another shipment");
+      await db`
+        with suppression as (
+          insert into rescue_suppressed(contact) values(${row.contact}) on conflict do nothing
+        )
+        update rescue_cases set due=null, updated=clock_timestamp(),
+          record = jsonb_set(record || '{"status":"stopped"}'::jsonb,
+            '{history}', (record->'history') || ${JSON.stringify([notice])}::text::jsonb)
+        where contact=${row.contact} and id<>${row.id}
+          and record->>'status' not in ('resolved','closed','stopped')`;
       row.due = null;
       r.state = { lang: language(text, r.state.lang) };
       r.history.push(
