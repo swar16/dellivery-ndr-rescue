@@ -1,0 +1,28 @@
+name: Poll TMS and process reminders
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "2-59/5 * * * *"
+permissions: {}
+concurrency:
+  group: rescue-jobs
+  cancel-in-progress: false
+jobs:
+  poll:
+    if: github.ref == 'refs/heads/main' && vars.APP_ORIGIN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Process due cases and sync the next feed pages
+        env:
+          ORIGIN: ${{ vars.APP_ORIGIN }}
+          JOB_SECRET: ${{ secrets.JOB_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ORIGIN" =~ ^https://[a-z0-9-]+\.vercel\.app$ ]]
+          [[ -n "$JOB_SECRET" ]]
+          curl --silent --show-error --fail --max-time 70 \
+            --request POST --header "Authorization: Bearer $JOB_SECRET" \
+            "$ORIGIN/api/jobs" |
+            jq -e 'select((.processed | type) == "number" and (.added | type) == "number") | {processed, added}'

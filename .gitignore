@@ -4,7 +4,6 @@ out/
 .env*
 !.env.example
 *.log
-.vercel/
 .wrangler/
 .DS_Store
 *.tsbuildinfo
@@ -13,3 +12,4 @@ out/
 coverage/
 local-data/
 next-env.d.ts
+.vercel

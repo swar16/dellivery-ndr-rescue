@@ -2,7 +2,7 @@
 
 Relay helps a delivery desk recover a parcel after a failed attempt. The customer talks to an agent in a WhatsApp-style web chat. The operator sees the conversation, the courier's reason for failure and the TMS result on one screen.
 
-[Discovery note](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [CI checks](https://github.com/swar16/dellivery-ndr-rescue/actions/workflows/checks.yml) · [TMS sandbox](https://d2fx6o52qv8n2b.cloudfront.net/)
+[Open the live desk](https://relay-ndr-swar16.vercel.app) · [Discovery note](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [CI checks](https://github.com/swar16/dellivery-ndr-rescue/actions/workflows/checks.yml) · [TMS sandbox](https://d2fx6o52qv8n2b.cloudfront.net/)
 
 ## Try a rescue
 
@@ -62,7 +62,9 @@ Open [localhost](http://localhost:3000) and choose **Sync TMS**. In another term
 
 Use a Next.js Node deployment with the same runtime variables and the migrated database. Set both flags to `true` for judging. Keep secrets in the host's environment settings. On Vercel, import this repository at the root with the Next.js preset. Check the production URL in a signed-out browser. A temporary tunnel depends on the originating computer staying online.
 
-For unattended operation, configure the [Cloudflare scheduled Worker](deploy/README.md) against the stable production origin. It sends an authenticated `POST /api/jobs` every five minutes. A run processes up to 500 due conversations, four pending writes and eight feed pages. The due time is a lower bound, so actual delivery depends on the scheduler. Disable the local scheduler when the Worker takes over.
+The [scheduled GitHub Actions workflow](.github/workflows/scheduler.yml) sends an authenticated `POST /api/jobs` to production. Set the repository variable `APP_ORIGIN` to the project's HTTPS production origin ending in `.vercel.app` without a trailing slash. Set the repository secret `JOB_SECRET` to match Vercel. The workflow runs on main with no checkout or repository permissions. It requests a run every five minutes and can also be dispatched manually. [GitHub may delay scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+A run processes up to 500 due conversations, four pending writes and eight feed pages. The due time is a lower bound. To use the [Cloudflare scheduled Worker](deploy/README.md) or the local scheduler instead, remove the GitHub variable first. Run one scheduler at a time.
 
 ### Brand settings
 
