@@ -30,11 +30,12 @@ export async function dashboard(): Promise<Dashboard> {
     select id,record#>>'{ndr,customer,name}' as name,record#>>'{ndr,awb}' as awb,
       record#>>'{ndr,brand}' as brand,record#>>'{ndr,reason_code}' as reason,
       record->>'status' as status,record#>>'{ndr,address,city}' as city,
-      record#>>'{state,lang}' as lang,updated, left(record#>>'{history,-1,text}',140) as preview,
+      record#>>'{state,lang}' as lang,updated,
       record->>'outcome' as outcome,
       extract(epoch from ((record->>'finished')::timestamptz - (record#>>'{ndr,attempted_at}')::timestamptz))::int as seconds
     from rescue_cases where tenant=${tenant}
-    order by updated desc,record#>>'{ndr,attempted_at}' desc,id`,
+    order by (record->>'status' in ('active','taken','pending')) desc,
+      updated desc,record#>>'{ndr,attempted_at}' desc,id`,
     db`select page,synced_at from rescue_feeds where tenant=${tenant}`,
   ]);
   const resolved = rows.filter((r) => r.status === "resolved");
@@ -58,6 +59,6 @@ export async function dashboard(): Promise<Dashboard> {
     ).length,
     synced: feed?.synced_at ?? null,
     next: feed?.page ?? null,
-    rows,
+    rows: rows.map(({ seconds, ...summary }) => summary),
   };
 }

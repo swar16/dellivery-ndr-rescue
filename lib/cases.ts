@@ -161,7 +161,6 @@ export function present(row: Case): Thread {
     city: ndr.address.city,
     lang: state.lang,
     updated: row.updated.toISOString(),
-    preview: history.at(-1)?.text ?? "",
     outcome,
     amount: ndr.cod_amount,
     payment: ndr.payment_mode,

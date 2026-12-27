@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Inbox,
   ChartColumn,
@@ -110,6 +110,7 @@ function Dialog({
   );
 }
 const initialFilters = { status: "", reason: "", lang: "", brand: "" };
+const batchSize = 60;
 type Filters = typeof initialFilters;
 export default function Desk({
   initial,
@@ -123,6 +124,8 @@ export default function Desk({
     [id, setId] = useState(selected?.id);
   const [search, query] = useState(""),
     [filters, filter] = useState<Filters>(initialFilters);
+  const [limit, setLimit] = useState(batchSize);
+  const [newId, setNewId] = useState<string>();
   const [view, change] = useState<"desk" | "insights">("desk");
   const [modal, show] = useState(""),
     [working, work] = useState(""),
@@ -132,17 +135,27 @@ export default function Desk({
     [details, detail] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const activeFilters = Object.values(filters).filter(Boolean).length;
-  const rows =
-    data?.rows.filter(
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const criteria = Object.entries(filters).filter(([, v]) => v);
+    const matches = (data?.rows ?? []).filter(
       (row) =>
-        [row.name, row.awb, row.city, row.brand, reasons[row.reason]]
-          .join(" ")
-          .toLowerCase()
-          .includes(search.trim().toLowerCase()) &&
-        Object.entries(filters).every(
-          ([k, v]) => !v || row[k as keyof Filters] === v,
-        ),
-    ) ?? [];
+        criteria.every(([k, v]) => row[k as keyof Filters] === v) &&
+        (!term ||
+          [row.name, row.awb, row.city, row.brand, reasons[row.reason]]
+            .join(" ")
+            .toLowerCase()
+            .includes(term)),
+    );
+    // A newly opened chat starts as waiting, below all active shipments.
+    if (newId) {
+      const index = matches.findIndex(
+        (r) => r.id === newId && r.status === "waiting",
+      );
+      if (index > 0) matches.unshift(...matches.splice(index, 1));
+    }
+    return matches;
+  }, [data, filters, search, newId]);
   const current = rows.find((r) => r.id === id) ?? rows[0];
   const item = thread?.id === current?.id ? thread : undefined;
   const activeId = current?.id;
@@ -185,8 +198,9 @@ export default function Desk({
     return () => clearTimeout(t);
   }, [toast]);
   useEffect(() => {
+    setLimit(batchSize);
     list.current?.scrollTo(0, 0);
-  }, [filters, search]);
+  }, [filters, search, newId]);
   function select(key: string) {
     setId(key);
     open(true);
@@ -216,6 +230,7 @@ export default function Desk({
         await refresh();
         clear();
         change("desk");
+        setNewId(result.id);
         select(result.id);
         show("");
         notice("Sandbox conversation started");
@@ -407,7 +422,7 @@ export default function Desk({
                 )}
               </div>
               <div className="queue" ref={list}>
-                {rows.map((r) => (
+                {rows.slice(0, limit).map((r) => (
                   <Row
                     key={r.id}
                     r={r}
@@ -415,6 +430,15 @@ export default function Desk({
                     click={() => select(r.id)}
                   />
                 ))}
+                {rows.length > limit && (
+                  <button
+                    className="btn"
+                    style={{ margin: "14px auto" }}
+                    onClick={() => setLimit((n) => n + batchSize)}
+                  >
+                    Show {Math.min(batchSize, rows.length - limit)} more
+                  </button>
+                )}
                 {!rows.length && (
                   <div className="empty">
                     <PackageOpen />
@@ -518,6 +542,9 @@ export default function Desk({
                 {current
                   ? "Loading conversation…"
                   : "Select a shipment to view the conversation"}
+                <button className="btn back" onClick={() => open(false)}>
+                  <ChevronLeft /> Back to shipments
+                </button>
               </div>
             )}
           </div>

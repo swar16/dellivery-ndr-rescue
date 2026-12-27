@@ -240,6 +240,14 @@ export function Analytics({
           prepaid links across {data.contacted} contacted shipments. A courier
           delivery scan is still needed to verify the final result.
         </p>
+        <p>
+          <b>Demo cost per rescue</b>{" "}
+          {data.rescued
+            ? `₹0 (₹0 in service fees across ${data.rescued} recovery actions).`
+            : "— No recovery actions yet."}{" "}
+          Actual cost per delivery saved would require operating costs and a
+          comparison group to measure extra deliveries.
+        </p>
         <button className="btn" onClick={() => select("human")}>
           Review cases needing attention
           <ArrowRight size={15} />

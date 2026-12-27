@@ -46,7 +46,6 @@ export type Summary = {
   city: string;
   lang: Language;
   updated: string;
-  preview: string;
   outcome?: Action["kind"];
 };
 export type Thread = Summary & {
