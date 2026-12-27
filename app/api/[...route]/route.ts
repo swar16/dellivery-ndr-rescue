@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { after } from "next/server";
+import { requestWakeup } from "../../../lib/reminders";
 import {
   start,
   turn,
@@ -28,8 +30,9 @@ async function api(req: Request, ctx: Context) {
       req.headers.get("authorization") !== "Bearer " + process.env.JOB_SECRET
     )
       throw missing();
-    const processed = await runDue();
-    const added = process.env.DEMO_MODE === "true" ? await syncFeed(8) : 0;
+    const deadline = Date.now() + 45000;
+    const processed = await runDue(undefined, deadline);
+    const added = process.env.DEMO_MODE === "true" ? await syncFeed(8, deadline) : 0;
     return { processed, added };
   }
   if (Number(req.headers.get("content-length")) > 10000)
@@ -98,7 +101,9 @@ async function handler(req: Request, ctx: Context) {
   const send = (body: unknown, status = 200) =>
     Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
   try {
-    return send(await api(req, ctx));
+    const result = await api(req, ctx);
+    if (req.method === "POST") after(requestWakeup);
+    return send(result);
   } catch (e) {
     if (e instanceof z.ZodError || e instanceof SyntaxError)
       return send({ error: "Invalid request" }, 400);

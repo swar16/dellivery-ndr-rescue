@@ -1,4 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "functions": {
+    "app/api/queues/reminders/route.ts": {
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "relay-due", "retryAfterSeconds": 60 }
+      ]
+    }
+  }
 }

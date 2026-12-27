@@ -186,7 +186,7 @@ async function suppressed(contact: string) {
 }
 // Run under the contact lock. Save the key and exact payload before dispatch,
 // so a crash or lost response always resumes the same logical operation.
-async function dispatch(row: Case) {
+async function dispatch(row: Case, deadline?: number) {
   const r = row.record,
     op = r.operation!;
   const { kind, body } = op.action;
@@ -198,7 +198,7 @@ async function dispatch(row: Case) {
   await save(row);
   let link: string | undefined;
   try {
-    ({ link } = await client(unseal(row.credential)).write(
+    ({ link } = await client(unseal(row.credential), deadline).write(
       r.ndr.awb,
       op.action,
       op.id,
@@ -403,7 +403,7 @@ async function remindersDue(tenant?: string) {
   });
 }
 
-export async function runDue(tenant?: string) {
+export async function runDue(tenant?: string, deadline = Date.now() + 40000) {
   const processed = await remindersDue(tenant);
   // Bound network work separately so a TMS outage cannot starve reminders.
   const retries = await db`
@@ -420,7 +420,7 @@ export async function runDue(tenant?: string) {
           row.record.operation?.action.kind === "opt-out" ||
           !(await suppressed(row.contact))
         ) {
-          return dispatch(row);
+          return dispatch(row, deadline);
         }
         row.due = null;
         row.record.status = "stopped";

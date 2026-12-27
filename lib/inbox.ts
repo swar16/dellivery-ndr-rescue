@@ -2,7 +2,7 @@ import { db, client, serial } from "./db";
 import { demoKey, scope, ingest } from "./cases";
 import type { Dashboard, Summary } from "./view";
 
-export async function syncFeed(pages = 1) {
+export async function syncFeed(pages = 1, deadline = Date.now() + 40000) {
   const key = demoKey(),
     tenant = scope(key);
   return serial("feed:" + tenant, async () => {
@@ -10,8 +10,9 @@ export async function syncFeed(pages = 1) {
     if (feed?.next_sync > new Date()) return 0;
     let page = feed?.page ?? 1;
     let added = 0;
-    const tms = client(key);
+    const tms = client(key, deadline);
     for (let i = 0; i < pages; i++) {
+      if (Date.now() + 1000 >= deadline) break;
       const { items, next } = await tms.page(page);
       added += (await ingest(key, items)).length;
       await db`insert into rescue_feeds(tenant,page,synced_at,next_sync)
